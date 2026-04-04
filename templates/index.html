@@ -7,5 +7,33 @@
 <body>
     <h1>UVA Housing Recommender</h1>
     <p>Get a list of housing options based on your preferences!</p>
+
+    <p> Enter your preferences below:</p>
+    <form action="/recommend" method="post">
+        <label for="max_budget">Maximum Budget:</label>
+        <input type="number" name="max_budget" required><br><br>
+
+        <label for="min_beds">Minimum Bedrooms:</label>
+        <input type="number" name="min_beds" required><br><br>
+
+        <label for="pets_required">Pets Allowed Required?</label>
+        <input type="checkbox" name="pets_required"><br><br>
+
+        <label for="parking_required">Reserved Parking Required?</label>
+        <input type="checkbox" name="parking_required"><br><br>
+
+        <label for="furnished_required">Furnished Required?</label>
+        <input type="checkbox" name="furnished_required"><br><br>
+
+        <h3>Rank the importance of these factors from 1 (least important) to 5 (most important):</h3>
+
+        <label for="cost_weight">Cost Importance:</label>
+        <input type="number" name="cost_weight" min="1" max="5" required><br><br>
+
+        <label for="distance_weight">Distance Importance:</label>
+        <input type="number" name="distance_weight" min="1" max="5" required><br><br>
+
+        <button type="submit">Get Recommendations!</button>
+    </form>
 </body>
 </html>
