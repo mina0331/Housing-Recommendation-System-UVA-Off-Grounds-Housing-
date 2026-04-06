@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Housing Matches</title>
+</head>
+<body>
+    <h1>Your Housing Matches</h1>
+
+    {% if listings %}
+        {% for listing in listings %}
+            <div style="border:1px solid black; padding:10px; margin-bottom:10px;">
+                <h2>{{ listing.property_name }}</h2>
+                <p><strong>Address:</strong> {{ listing.address }}</p>
+                <p><strong>Landlord:</strong> {{ listing.landlord_name }}</p>
+                <p><strong>Type:</strong> {{ listing.housing_type }}</p>
+                <p><strong>Total Cost:</strong> ${{ listing.total_cost }}</p>
+                <p><strong>Rent:</strong> ${{ listing.rent }}</p>
+                <p><strong>Distance to UVA:</strong> {{ listing.dist_to_uva_miles }} miles</p>
+                <p><strong>Beds/Baths:</strong> {{ listing.num_beds }} / {{ listing.num_baths }}</p>
+                <p><strong>Final Score:</strong> {{ listing.final_score }}</p>
+            </div>
+        {% endfor %}
+    {% else %}
+        <p>No listings matched your preferences.</p>
+    {% endif %}
+
+    <a href="/">Go back</a>
+</body>
+</html>
