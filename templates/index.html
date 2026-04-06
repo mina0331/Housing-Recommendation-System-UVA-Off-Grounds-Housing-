@@ -1,39 +1,87 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Housing Recommender</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <title>UVA Housing Recommender</title>
+    <meta charset="UTF-8">
 </head>
 <body>
     <h1>UVA Housing Recommender</h1>
-    <p>Get a list of housing options based on your preferences!</p>
+    <p>Enter your group’s housing preferences below.</p>
 
-    <p> Enter your preferences below:</p>
     <form action="/recommend" method="post">
-        <label for="max_budget">Maximum Budget:</label>
-        <input type="number" name="max_budget" required><br><br>
+        <h2>Filter based on these requirements:</h2>
 
-        <label for="min_beds">Minimum Bedrooms:</label>
-        <input type="number" name="min_beds" required><br><br>
+        <label for="max_budget">Max budget (all roommates combined):</label>
+        <input type="number" name="max_budget" step="0.01" required>
+        <br><br>
 
-        <label for="pets_required">Pets Allowed Required?</label>
-        <input type="checkbox" name="pets_required"><br><br>
+        <label for="num_people">Number of people in your group:</label>
+        <input type="number" name="num_people" min="1" required>
+        <br><br>
 
-        <label for="parking_required">Reserved Parking Required?</label>
-        <input type="checkbox" name="parking_required"><br><br>
+        <label for="latest_start_month">Lease start month no later than:</label>
+        <input type="number" name="latest_start_month" min="1" max="12" required>
+        <br><br>
 
-        <label for="furnished_required">Furnished Required?</label>
-        <input type="checkbox" name="furnished_required"><br><br>
+        <label for="latest_start_year">Lease start year no later than:</label>
+        <input type="number" name="latest_start_year" required>
+        <br><br>
 
-        <h3>Rank the importance of these factors from 1 (least important) to 5 (most important):</h3>
+        <h2>Desired Beds and Baths</h2>
 
-        <label for="cost_weight">Cost Importance:</label>
-        <input type="number" name="cost_weight" min="1" max="5" required><br><br>
+        <input type="checkbox" name="beds_required">
+        <label for="beds_required">Require minimum number of beds</label>
+        <input type="number" name="desired_beds" min="0" value="0">
+        <br><br>
 
-        <label for="distance_weight">Distance Importance:</label>
-        <input type="number" name="distance_weight" min="1" max="5" required><br><br>
+        <input type="checkbox" name="baths_required">
+        <label for="baths_required">Require minimum number of baths</label>
+        <input type="number" name="desired_baths" min="0" step="0.5" value="0">
+        <br><br>
 
-        <button type="submit">Get Recommendations!</button>
+        <h2>Rank importance of factors (1 = low, 5 = high)</h2>
+
+        <label for="cost_importance">Cost:</label>
+        <input type="number" name="cost_importance" min="1" max="5" required>
+        <br><br>
+
+        <label for="distance_importance">Distance:</label>
+        <input type="number" name="distance_importance" min="1" max="5" required>
+        <br><br>
+
+        <label for="utilities_importance">Utilities covered:</label>
+        <input type="number" name="utilities_importance" min="1" max="5" required>
+        <br><br>
+
+        <label for="size_importance">Size (beds, baths, square footage):</label>
+        <input type="number" name="size_importance" min="1" max="5" required>
+        <br><br>
+
+        <label for="reserved_parking_importance">Reserved parking:</label>
+        <input type="number" name="reserved_parking_importance" min="1" max="5" required>
+        <br><br>
+
+        <label for="in_unit_laundry_importance">In-unit laundry:</label>
+        <input type="number" name="in_unit_laundry_importance" min="1" max="5" required>
+        <br><br>
+
+        <label for="dishwasher_importance">Dishwasher:</label>
+        <input type="number" name="dishwasher_importance" min="1" max="5" required>
+        <br><br>
+
+        <label for="hardwood_floors_importance">Hardwood floors:</label>
+        <input type="number" name="hardwood_floors_importance" min="1" max="5" required>
+        <br><br>
+
+        <label for="furnished_importance">Furnished:</label>
+        <input type="number" name="furnished_importance" min="1" max="5" required>
+        <br><br>
+
+        <label for="pets_importance">Pets allowed:</label>
+        <input type="number" name="pets_importance" min="1" max="5" required>
+        <br><br>
+
+        <button type="submit">Find My Matches</button>
     </form>
 </body>
 </html>
