@@ -19,9 +19,9 @@ services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: airflow
-      POSTGRES_PASSWORD: airflow
-      POSTGRES_DB: airflow
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
       - "5433:5432"
     volumes:
@@ -49,6 +49,9 @@ services:
     ports:
       - "8080:8080"
     restart: always
+    environment:
+      AIRFLOW_CONN_HOUSING_POSTGRES: ${AIRFLOW_CONN_HOUSING_POSTGRES}
+
 
   airflow-scheduler:
     <<: *airflow-common

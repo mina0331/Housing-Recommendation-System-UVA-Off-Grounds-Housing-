@@ -1,6 +1,7 @@
 from playwright.sync_api import sync_playwright
 from bs4 import BeautifulSoup
 import re
+import pandas as pd
 
 def extract_uva_offgrounds_housing():
     links = []
@@ -22,7 +23,7 @@ def extract_uva_offgrounds_housing():
                 pw_page.wait_for_timeout(2000)
 
                 html = pw_page.content()
-                soup = BeautifulSoup(html, "html.parser")
+                soup = BeautifulSoup(html, "lxml")
 
                 listings = soup.select("li.list-result-item")
 
@@ -79,9 +80,9 @@ def extracting_housing_links(links):
                 pw_page.wait_for_timeout(2000)
 
                 html = pw_page.content()
-                soup = BeautifulSoup(html, "html.parser")
+                soup = BeautifulSoup(html, "lxml")
 
-                property_address = extract_address(html)
+                property_address = extract_address(soup)
                 if property_address:
                     print(f"[DEBUG] Extracted property address: {property_address}")
 
@@ -112,7 +113,7 @@ def extracting_housing_links(links):
 
                 parking_header = soup.find("h2", string=re.compile("Fees and Policies", re.I))
                 print("[DEBUG] parking header found:", parking_header is not None)
-
+ 
                 parking_pet_info = extract_parking_pet_info(parking_header.parent) if parking_header else None
                 print("[DEBUG] parking_pet_info:", parking_pet_info)
 
@@ -125,10 +126,13 @@ def extracting_housing_links(links):
                 house = {
                     "link": link,
                     "distance": distance,
+                    "address": property_address,
                     "promotion": promotion,
                     "floor_plans": floor_plans_extracted,
                     "parking_pet_info": parking_pet_info,
                     "amenities": amenities_extracted,
+                    "property_summary": property_summary_text
+                    
                 }
 
                 houses.append(house)
@@ -158,7 +162,7 @@ def extract_distance(soup):
 
 
 def extract_promotion(container):
-    promotion_container = container.select_one("section.promotion")
+    promotion_container = container.select_one("section.promotions")
     if promotion_container:
         promotion_tag = promotion_container.select_one("p.text.word-wrap")
         return promotion_tag.get_text(strip=True) if promotion_tag else None
@@ -225,18 +229,79 @@ def extract_floor_plans(floor_plan_container):
         floor_plans.append(plan)
 
     return floor_plans
-
-def extract_parking_pet_info(parking_container): 
+##
+def extract_parking_pet_info(fees_section):
     information = {}
-    text = parking_container.select_one("p.mt-4.whitespace-pre-wrap.break-words").get_text(strip=True) if parking_container else ""
-    if text != "": 
-        text = text.lower()
-        parking = extract_parking(text)
-        pets = extract_pets(text)
-        information["parking"] = parking
-        information["pets"] = pets
-        return information
-    return None
+
+    if not fees_section:
+        print("[DEBUG] No fees/policies section found")
+        return None
+
+    summary_tag = fees_section.select_one("p.mt-4.whitespace-pre-wrap.break-words")
+    if summary_tag:
+        summary_text = summary_tag.get_text(" ", strip=True)
+        if summary_text:
+            lowered = summary_text.lower()
+            information["summary_text"] = summary_text
+            information["parking"] = extract_parking(lowered)
+            information["pets"] = extract_pets(lowered)
+            information["housing_type"] = extract_housing_type(lowered)
+
+    panels = fees_section.select('[data-qaid="tabPanel"]')
+
+    for panel in panels:
+        text = panel.get_text(" ", strip=True)
+
+        security_deposit = parse_text_security_deposit(text)
+        utilities = parse_text_utilities(text)
+        pets = parse_text_pets(text)
+        parking = parse_text_parking(text)
+
+        if security_deposit is not None:
+            information["security_deposit"] = text
+        if utilities is not None:
+            information["utilities"] = text
+        if pets is not None:
+            information["pets"] = text
+        if parking is not None:
+            information["parking"] = text
+
+        for policy in panel.find_all("fr-policy-list"):
+            heading_tag = policy.find(["h3", "h4"])
+            if not heading_tag:
+                continue
+
+            heading = heading_tag.get_text(strip=True).lower()
+
+            if heading not in information:
+                information[heading] = {}
+
+            for item in policy.find_all("li"):
+                value_tag = item.find("div", class_="text-right")
+                value = value_tag.get_text(" ", strip=True) if value_tag else None
+
+                label = None
+                for div in item.find_all("div"):
+                    text = div.get_text(" ", strip=True)
+                    if not text or text == value:
+                        continue
+                    label = text
+                    break
+
+                if label:
+                    value = label.strip() if value else None
+                    if value is None or value == "":
+                        information[heading] = label
+                    else: 
+                        information[heading][label] = value
+
+        comments_heading = panel.find("h4", string=re.compile(r"comments", re.I))
+        if comments_heading:
+            comments_tag = comments_heading.find_next("p")
+            if comments_tag:
+                information["comments"] = comments_tag.get_text(" ", strip=True)
+
+    return information if information else None
 
 def extract_pets(text): 
     if "pets allowed" in text:
@@ -259,6 +324,22 @@ def extract_parking(text):
             return "available"
 
     return None
+def extract_housing_type(text):
+    if not text:
+        return None
+    text = text.lower()
+    if "apartment" in text:
+        return "apartment"
+    elif "townhome" in text or "townhouse" in text:
+        return "townhome"
+    elif "condo" in text:
+        return "condo"
+    elif "house" in text:
+        return "house"
+    elif "duplex" in text:
+        return "duplex"
+    else:
+        return None
 def extract_amenities(section):
     if not section:
         print("[DEBUG] No amenities section found")
@@ -302,19 +383,40 @@ def extract_housing_info(property_summary):
 import json
 import re
 
-def extract_address(html):
-    match = re.search(r'\{.*"address":.*\}', html)
+def extract_address(soup):
+    address= None
+    address_tag = soup.select_one('[data-qaid="address"]')
+    if address_tag:
+        address = address_tag.get_text(strip=True) if address_tag else None
+    return address
 
-    if not match:
-        print("[DEBUG] No address JSON found in HTML")
-        return None
+def parse_text_security_deposit(text): 
+    if "security deposit" in text.lower():
+        match = re.search(r"security deposit[:\s]*\$?([\d,]+)", text, re.I)
+        if match:
+            return int(match.group(1).replace(",", ""))
+    return None
 
-    data = json.loads(match.group())
-    return f"{data['address']}, {data['city']}, {data['state']} {data['zip']}"
+def parse_text_utilities(text):
+    if "utilities" in text.lower():
+        return text
+    return None
+
+def parse_text_parking(text): 
+    if "parking" in text.lower():
+        return text
+    return None
+def parse_text_pets(text): 
+    if "pets" in text.lower() or "dogs" in text.lower() or "cats" in text.lower():
+        return text
+    return None
 
 def main(): 
     link_list = extract_uva_offgrounds_housing()
-    extracting_housing_links(link_list)
+    housing = extracting_housing_links(link_list)
+    df = pd.DataFrame(housing)
+    df.to_csv("uva_offgrounds_housing.csv", index=False)
+    return df
 if __name__ == "__main__":
     main()
                               
