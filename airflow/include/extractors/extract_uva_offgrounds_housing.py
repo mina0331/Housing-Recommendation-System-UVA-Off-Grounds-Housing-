@@ -231,77 +231,128 @@ def extract_floor_plans(floor_plan_container):
     return floor_plans
 ##
 def extract_parking_pet_info(fees_section):
-    information = {}
+    summary = {}
+    charge_rows = []
 
     if not fees_section:
-        print("[DEBUG] No fees/policies section found")
-        return None
+        return {"summary": None, "charges": []}
 
     summary_tag = fees_section.select_one("p.mt-4.whitespace-pre-wrap.break-words")
     if summary_tag:
         summary_text = summary_tag.get_text(" ", strip=True)
         if summary_text:
             lowered = summary_text.lower()
-            information["summary_text"] = summary_text
-            information["parking"] = extract_parking(lowered)
-            information["pets"] = extract_pets(lowered)
-            information["housing_type"] = extract_housing_type(lowered)
+            summary["summary_text"] = summary_text
+            summary["parking"] = extract_parking(lowered)
+            summary["pets"] = extract_pets(lowered)
+            summary["housing_type"] = extract_housing_type(lowered)
 
     panels = fees_section.select('[data-qaid="tabPanel"]')
 
     for panel in panels:
-        text = panel.get_text(" ", strip=True)
-
-        security_deposit = parse_text_security_deposit(text)
-        utilities = parse_text_utilities(text)
-        pets = parse_text_pets(text)
-        parking = parse_text_parking(text)
-
-        if security_deposit is not None:
-            information["security_deposit"] = text
-        if utilities is not None:
-            information["utilities"] = text
-        if pets is not None:
-            information["pets"] = text
-        if parking is not None:
-            information["parking"] = text
+        comments_heading = panel.find("h4", string=re.compile(r"comments", re.I))
+        if comments_heading:
+            comments_tag = comments_heading.find_next("p")
+            if comments_tag:
+                summary["comments"] = comments_tag.get_text(" ", strip=True)
 
         for policy in panel.find_all("fr-policy-list"):
             heading_tag = policy.find(["h3", "h4"])
             if not heading_tag:
                 continue
 
-            heading = heading_tag.get_text(strip=True).lower()
-
-            if heading not in information:
-                information[heading] = {}
+            heading = heading_tag.get_text(strip=True)
+            category = normalize_category(heading)
 
             for item in policy.find_all("li"):
                 value_tag = item.find("div", class_="text-right")
-                value = value_tag.get_text(" ", strip=True) if value_tag else None
+                raw_value = value_tag.get_text(" ", strip=True) if value_tag else None
 
                 label = None
                 for div in item.find_all("div"):
-                    text = div.get_text(" ", strip=True)
-                    if not text or text == value:
+                    txt = div.get_text(" ", strip=True)
+                    if not txt or txt == raw_value:
                         continue
-                    label = text
+                    label = txt
                     break
 
-                if label:
-                    value = label.strip() if value else None
-                    if value is None or value == "":
-                        information[heading] = label
-                    else: 
-                        information[heading][label] = value
+                if not label:
+                    continue
+                is_varies = "varies" in raw_value.lower() if raw_value else False
+                is_included = "included" in raw_value.lower() if raw_value else False
+                is_usage_based = "usage" in raw_value.lower() if raw_value else False
+                is_free = "free" or "No fees" in raw_value.lower() if raw_value else False
 
-        comments_heading = panel.find("h4", string=re.compile(r"comments", re.I))
-        if comments_heading:
-            comments_tag = comments_heading.find_next("p")
-            if comments_tag:
-                information["comments"] = comments_tag.get_text(" ", strip=True)
+                charge_rows.append({
+                    "category": category,
+                    "heading": heading,
+                    "label": label,
+                    "raw_value": raw_value,
+                    "amount": extract_amount(raw_value),
+                    "frequency": extract_frequency(raw_value),
+                    "raw_text": f"{label} {raw_value}".strip() if raw_value else label,
+                    "is_varies":  is_varies,
+                    "is_included":  is_included,
+                    "is_usage_based":  is_usage_based,
+                    "is_free": is_free
+                })
 
-    return information if information else None
+    return {"summary": summary, "charges": charge_rows}
+
+def extract_amount(text):
+    if not text:
+        return None
+    match = re.search(r"\$([\d,]+(?:\.\d{1,2})?)", text)
+    if match:
+        return float(match.group(1).replace(",", ""))
+    return None
+
+
+def extract_frequency(text):
+    if not text:
+        return None
+
+    text = text.lower()
+
+    patterns = {
+        "monthly": r"/\s*mo\b",
+        "yearly": r"/\s*yr\b",
+        "daily": r"/\s*day\b",
+        "one_time": r"one[-\s]?time",
+        "occurrence": r"/\s*occurrence\b",
+        "lease": r"/\s*lease\b"
+    }
+
+    for freq, pattern in patterns.items():
+        if re.search(pattern, text):
+            return freq
+
+    return None
+
+
+def normalize_category(heading):
+    h = heading.strip().lower()
+    mapping = {
+        "dogs": "dogs",
+        "cats": "cats",
+        "other pets": "other_pets",
+        "pet fees": "pet_fees",
+        "surface lot": "parking",
+        "garage": "parking",
+        "garage detached": "parking",
+        "covered": "parking",
+        "street": "parking",
+        "utilities & essentials": "utilities",
+        "one-time basics": "one_time_basics",
+        "situational": "situational",
+        "personalized add-ons": "personalized_addons",
+        "bike storage": "storage",
+        "small storage": "storage",
+        "medium storage": "storage",
+        "large storage": "storage",
+        "storage unit": "storage",
+    }
+    return mapping.get(h, h.replace(" ", "_").replace("-", "_"))
 
 def extract_pets(text): 
     if "pets allowed" in text:
@@ -366,7 +417,6 @@ def extract_housing_info(property_summary):
         print("[DEBUG] No property summary found")
         return None
 
-    print("[DEBUG] Property summary found:")  # print first 1000 chars only
     property_info = property_summary.select_one("div.property-name-and-rating-stars-container")
     if property_info: 
         property_name = property_info.select_one("h1.property-name").get_text(strip=True) if property_info.select_one("h1.property-name") else None
@@ -380,8 +430,6 @@ def extract_housing_info(property_summary):
             print(f"[DEBUG] Extracted property address: {property_address_text}")
     return housing_info
 
-import json
-import re
 
 def extract_address(soup):
     address= None

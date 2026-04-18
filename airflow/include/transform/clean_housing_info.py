@@ -1,0 +1,326 @@
+
+import pandas as pd
+import numpy as np
+from ast import literal_eval
+import re
+
+AMENITY_PATTERNS = {
+    "pool": r"\b(pool|swimming pool|resort[-\s]?style pool|salt water pool|luxe resort[-\s]?style pool|kiddie pool|private pool|3 tier pool|pool house|pool with cabanas|sundeck)\b",
+
+    "gym": r"\b(gym|fitness center|fitness room|fitness & yoga studio|fitness and yoga studio|yoga studio|yoga room|cardio room|cardio theater|free weights|crossfit)\b",
+
+    "laundry_in_unit": r"\b(in[-\s]?unit laundry|washer\/dryer in unit|washer dryer in unit|washer\/dryer in[-\s]?unit|full size washer|full[-\s]?size washer|full size w\/d|full size washer ?& ?dryer|full[-\s]?size washer\/dryer|stack washer ?& ?dryer|w\/d stackable|app w\/d|washer\/dryer|washer & dryer)\b",
+
+    "laundry_shared": r"\b(shared laundry|shared washer\/dryer|laundry room in community|community laundry|laundry center|laundry access|onsite laundry|on[-\s]?site laundry|on[-\s]?site laundry facility)\b",
+
+    "parking": r"\b(parking|off[-\s]?street parking|on[-\s]?site parking|garage parking|parking garage|parking deck|secured covered parking|covered parking|detached garages|garage with charging stations|direct access garage|driveway|garage)\b",
+
+    "pet_friendly": r"\b(pet friendly|pet friendly community|pets allowed|dog park|bark park|community bark park|doggy den|outdoor doggie den|fenced[-\s]?in dog walk|pet park|pet spa|pet stations|furry friend pet stations)\b",
+
+    "balcony_patio_deck": r"\b(balcony|balconies|patio|deck|porch|double balcony|double patio|private patio\/balcony|large patio\/balcony|deck\/patio|no deck\/patio)\b",
+
+    "air_conditioning": r"\b(air conditioning|air conditioner|svc air conditioning|ac)\b",
+
+    "heating": r"\b(heat|heat - central|heat - floor\/wall|heating|central heat)\b",
+
+    "internet_wifi": r"\b(wifi|wi[-\s]?fi|internet|high[-\s]?speed internet|community wifi|free wi[-\s]?fi|wifi ready|includes internet)\b",
+
+    "furnished": r"\b(furnished|fully furnished|furnished or unfurnished|short term furnished)\b",
+
+    "storage": r"\b(storage|extra storage|storage included|storage space included|storage spaces|bike storage|community bike storage|secure bike storage|bike racks|bike storage solutions)\b",
+
+    "outdoor_space": r"\b(courtyard|outdoor rec space|outdoor social spaces|outdoor seating|outdoor lounge|outdoor dining|outdoor cooking|grilling area|grilling station|outdoor grills|bbq|bbq area|bbq grill|bbq\/picnic area|picnic area|fire pit|firepit|outdoor firepit|outdoor fire pit|courtyard fireplace|covered outdoor lounge)\b",
+
+    "appliances_kitchen": r"\b(kitchen|fully[-\s]?equipped kitchens|fully equipped kitchen|refrigerator|stove|range\/stove|gas stove|electric stovetop|smooth top stove|dishwasher|microwave|table[-\s]?top microwave|countertop microwave|garbage disposal|glass top range|stainless steel appliances|stainless[-\s]?steel appliances|black appliances|efficient appliances)\b",
+
+    "flooring": r"\b(hardwood floors|wood floors|plank flooring|vinyl plank flooring|lvp flooring|wood style flooring|vinly wood planking|laminate floors|carpet)\b",
+
+    "accessibility": r"\b(ada accessible|ada handicap access|accessible unit|disability accessible|wheelchair accessible)\b",
+
+    "security_access": r"\b(controlled access|electronic key entry|keyless entry|key pad|gated community|secured covered parking)\b",
+
+    "workspace_business": r"\b(business center|conference room|conference center|coworking lounge|co[-\s]?working space|co[-\s]?working spaces|co[-\s]?work space|study lounge|study lounges|study|cyber cafe|internet click cafe|coffee bar|clubroom|resident lounge|clubhouse|community lounge)\b",
+
+    "package_mail": r"\b(amazon hub|luxer package room|luxerone package room|package receiving|package receiving area|central mail center)\b",
+
+    "transportation": r"\b(near bus stop|close to public transportation|walk to campus|walk to uva|near shuttle to campus|building shuttle to campus|near uva hospital)\b",
+
+    "sports_recreation": r"\b(pickleball court|tennis court|volleyball court|sand volleyball court|basketball court|soccer field|sport court|multi[-\s]?purpose court|golf simulator|pitch and putt green|walking trails|jogging trail|rivanna trail|greenbelt)\b",
+
+    "utilities_included": r"\b(cable|electricity|internet|lawn maintenance|lawn mowing|trash|trash collection|trash removal|water|water\/sewer|utilities are included within rent)\b",
+
+    "management_services": r"\b(manager on site|property manager on[-\s]?site|concierge|front desk|on[-\s]?site maintenance|on[-\s]?site management|maintenance available|24\/7 maintenance|24-hour maintenance|24-hour on-call emergency maintenance|online rent payment|online rent payments|online maintenance portal|online services|valet trash|trash pick up)\b"
+}
+
+
+def load_housing_info(housing_info):
+    """
+    Loads housing information into a House object.
+    
+    Args:
+        housing_info (dict): A dictionary containing housing information.
+        
+    Returns:
+        House: An instance of the House class populated with the provided information.
+    """
+    # housing info is expected to be a dictionary with the web-scraped data
+    # have to parse some data stored in the dict
+    df = pd.DataFrame(housing_info)
+
+    #first off breaking down the floor plans
+    df["link"] = df["link"].apply(normalize_link)
+    df = flatten_df(df, "floor_plans")
+
+    #breaking down summary
+    df["property_summary"] = df["property_summary"].apply(lambda x: literal_eval(x) if isinstance(x, str) else x)
+    data = pd.json_normalize(df["property_summary"])
+    df = df.drop(columns=["property_summary"]).join(data)
+
+    #breaking down amenities
+    df["amenities"] = df["amenities"].apply(lambda x: literal_eval(x) if isinstance(x, str) else x)
+    df = df.explode("amenities").reset_index(drop=True)
+
+    #breaking down policy info
+    df["parking_pet_info"] = df["parking_pet_info"].apply(
+        lambda x: literal_eval(x) if isinstance(x, str) else x
+    )
+
+    parking_pet = pd.json_normalize(df["parking_pet_info"])
+    df = df.drop(columns=["parking_pet_info"]).join(parking_pet)
+
+    df = flatten_df(df, "charges")
+    df = clean_df(df)
+
+    df = extract_housing_type(df)
+
+    df_listing = df[["link", "address", "bedrooms", "bathrooms", "price", "sqft", "availability", "max_occupants"]].copy()
+    df_listing = df_listing.reset_index(drop=True)
+
+    df_property = df.drop_duplicates(subset="link", keep="first").reset_index(drop=True)
+    df_property =df_property[["property_id", "property_name", "housing_type", "distance", "link"]].copy()
+
+
+
+    #normalizing all policies/ services
+    df = extract_policies(df)
+    df_property["description"] = df["summary.comments_clean"]
+
+    df_policies = df[[
+        "link", "label", "category", "amount", "frequency",
+        "value_type", "is_varies", "is_included", "is_usage_based", "is_free"
+    ]].copy()
+
+
+
+
+    df["amenities_clean"] = df["amenities"].apply(map_amenity)
+    df = df.explode("amenities_clean").reset_index(drop=True)
+    df = df[df["amenities_clean"].notna()]
+    df = df.rename(columns={"amenities_clean": "amenity_name"})
+    df = df.rename(columns={"amenities": "raw_value"})
+    df_amenities = df[["link", "amenity_name", "raw_value"]].copy()
+
+    return {
+        "listing": df_listing,
+        "property": df_property,
+        "policies": df_policies,
+        "amenities": df_amenities
+    }
+
+
+def clean_df(df):
+    df.columns = (
+        df.columns
+        .str.strip()
+        .str.lower()
+        .str.replace(" ", "_")
+    )
+
+    # 2. strip whitespace from string/object columns
+    for col in df.select_dtypes(include="object"):
+        df[col] = df[col].apply(lambda x: x.strip() if isinstance(x, str) else x)
+
+        # turn empty-like strings into NaN
+        df[col] = df[col].replace({
+            "none": np.nan,
+            "null": np.nan,
+            "nan": np.nan,
+            "n/a": np.nan,
+            "na": np.nan
+        })
+
+    # 3. normalize boolean-like columns
+    bool_map = {
+        "true": True,
+        "false": False,
+        "yes": True,
+        "no": False,
+        "y": True,
+        "n": False,
+        "1": True,
+        "0": False
+    }
+
+    for col in df.select_dtypes(include="object"):
+        lowered = df[col].dropna().astype(str).str.lower()
+
+        if len(lowered) > 0 and lowered.isin(bool_map.keys()).all():
+            df[col] = df[col].astype(str).str.lower().map(bool_map)
+            df.loc[df[col].isna(), col] = np.nan
+
+    # 4. optional: convert obvious numeric columns
+
+    #clean bedrooms and bathrooms
+    if "bedrooms" in df.columns:
+        df["bedrooms"] = df["bedrooms"].str.extract(r"(\d)+").astype(float)
+    if "bathrooms" in df.columns:
+        df["bathrooms"] = df["bathrooms"].str.extract(r"(\d)+").astype(float)
+    if "price" in df.columns:
+        df["price"] = df["price"].str.extract(r"\$([\d,]+)", expand=False).str.replace(",", "", regex=False).astype(float)
+
+
+    # 5. remove duplicate rows
+    df = df.drop_duplicates()
+    return df
+
+
+def flatten_df(df, column_name):
+    df[column_name] = df[column_name].apply(lambda x: literal_eval(x) if isinstance(x, str) else x)
+    df = df.explode(column_name).reset_index(drop=True)
+    data = pd.json_normalize(df[column_name])
+    df = df.drop(columns=[column_name]).join(data)
+    return df
+
+
+def extract_housing_type(df):
+    housing_types = [
+        "townhomes",
+        "townhome",
+        "townhouse",
+        "apartment",
+        "apt",
+        "condo",
+        "duplex",
+        "triplex",
+        "fourplex",
+        "studio",
+        "house",
+        "home",
+        "apartments",
+        "condos",
+        "apts"
+    ]
+
+    pattern = r"\b(" + "|".join(housing_types) + r")\b"
+
+    df["housing_type"] = (
+        df["property_name"]
+        .str.lower()
+        .str.extract(pattern, expand=False)
+    )
+
+    # normalize categories
+    mapping = {
+        "townhome": "townhouse",
+        "townhomes": "townhouse",
+        "apt": "apartment",
+        "home": "house",
+        "apartments": "apartment",
+        "condos": "condo",
+        "apts": "apartment"
+    }
+
+    df["housing_type"] = df["housing_type"].replace(mapping)
+
+    return df
+
+def extract_policies(df):
+    df["is_free"] = df["is_free"].replace({
+        "free": True,
+        "False": False,
+        True: True,
+        False: False
+    })
+
+    #normalize text columns
+    df["category"] = df["category"].str.lower()
+    df["frequency"] = df["frequency"].str.lower()
+
+    df["summary.comments_clean"] = (
+        df["summary.comments"]
+        .str.replace(r"\s+", " ", regex=True)
+        .str.replace(r"\.$", "", regex=True)
+    )
+    # numeric amount
+    df["amount"] = pd.to_numeric(df["amount"], errors="coerce")
+    # helpful fee status
+    df["value_type"] = np.select(
+        [
+            df["is_included"] == True,
+            df["is_varies"] == True,
+            df["amount"].notna()
+        ],
+        [
+            "included",
+            "varies",
+            "priced"
+        ],
+        default="other"
+    )
+    df = df.drop_duplicates(
+        subset=[
+            "link", "address", "category", "heading", "label",
+            "raw_value", "amount", "frequency"
+        ]
+    ).reset_index(drop=True)
+
+    return df
+
+
+def map_amenity(text: str):
+    IGNORE_PATTERN = r"\b(none|none\.|nan|limited time special|one month free|loss leader \d+|positive amenity|tier \d+|upgrade \d+|view discount|model home to view)\b"
+    text = clean_text(text)
+
+    if re.search(IGNORE_PATTERN, text, flags=re.I):
+        return []
+
+    matches = []
+    for category, pattern in AMENITY_PATTERNS.items():
+        if re.search(pattern, text, flags=re.I):
+            matches.append(category)
+            #sometimes some amenities include two or more
+
+    return matches
+
+def clean_text(x):
+    if pd.isna(x):
+        return ""
+    x = str(x).lower().strip()
+    x = re.sub(r"[^\w\s/-]", "", x)   # remove any special character
+    x = re.sub(r"\s+", " ", x) # removes any extra space
+    return x
+
+def normalize_link(link: str) -> str:
+    if link is None:
+        return None
+    link = link.strip().lower()
+    link = link.replace("http://", "https://")
+    return link.rstrip("/")
+
+def main(housing_info):
+    load_housing_info(housing_info)
+
+
+
+
+
+
+
+
+
+
+
+
+
+        
+    

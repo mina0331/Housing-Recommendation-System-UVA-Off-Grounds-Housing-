@@ -1,34 +1,47 @@
-CREATE TABLE IF NOT EXISTS properties (
-    id SERIAL PRIMARY KEY,
+CREATE TABLE property (
+    property_id SERIAL PRIMARY KEY,
     property_name TEXT NOT NULL,
+    housing_type TEXT,
+    distance NUMERIC(5,2),
+    link TEXT NOT NULL UNIQUE,
+    description TEXT,
+    is_active BOOLEAN DEFAULT TRUE
+);
+
+CREATE TABLE listing (
+    listing_id SERIAL PRIMARY KEY,
+    property_id INTEGER NOT NULL REFERENCES property(property_id) ON DELETE CASCADE,
     address TEXT,
-    distance_from_campus NUMERIC(5,2),
-    promotion TEXT,
-    property_type TEXT,
-    landlord_info TEXT
+    bedrooms NUMERIC(3,1),
+    bathrooms NUMERIC(3,1),
+    price NUMERIC(10,2),
+    sqft NUMERIC(10,2),
+    availability TEXT,
+    max_occupants INTEGER,
+
 );
 
-CREATE TABLE IF NOT EXISTS units (
-    id SERIAL PRIMARY KEY,
-    property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
-    unit_name TEXT,
-    rent NUMERIC(10,2),
-    available_date DATE,
-    availability_text TEXT,
-    space_sqft INTEGER,
-    num_bedrooms INTEGER,
-    num_bathrooms NUMERIC(3,1),
-    max_occupancy INTEGER
+CREATE TABLE policy (
+    policy_id SERIAL PRIMARY KEY,
+    property_id INTEGER NOT NULL REFERENCES property(property_id) ON DELETE CASCADE,
+    label TEXT,
+    category TEXT,
+    amount NUMERIC(10,2),
+    frequency TEXT,
+    value_type TEXT,
+    is_varies BOOLEAN,
+    is_included BOOLEAN,
+    is_usage_based BOOLEAN,
+    is_free BOOLEAN,
+    raw_value TEXT,
+    CONSTRAINT policy_unique UNIQUE (
+        property_id, label, category
+    )
 );
 
-CREATE TABLE IF NOT EXISTS amenities (
-    id SERIAL PRIMARY KEY,
-    name TEXT UNIQUE NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS property_amenities (
-    property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
-    amenity_id INTEGER NOT NULL REFERENCES amenities(id) ON DELETE CASCADE,
-    raw_label TEXT,
-    PRIMARY KEY (property_id, amenity_id)
+CREATE TABLE property_amenity (
+    property_id INTEGER NOT NULL REFERENCES property(property_id) ON DELETE CASCADE,
+    amenity_name TEXT NOT NULL,
+    raw_value TEXT,
+    PRIMARY KEY (property_id, amenity_name)
 );
