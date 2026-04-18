@@ -1,7 +1,7 @@
 import os
 import pandas as pd
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, MetaData, Table, text
+from sqlalchemy import bindparam, create_engine, delete, MetaData, Table, text
 from sqlalchemy.dialects.postgresql import insert
 
 load_dotenv()
@@ -105,6 +105,36 @@ def sync_property_table(df_property, engine, schema="public"):
     print(f"property: current={len(current_urls)}, deleted_inactive={len(inactive_urls) if 'inactive_urls' in locals() else 0}")
 
 
+def sync_listing_table(df_listing, engine, property_ids, schema="public"):
+    metadata = MetaData()
+    table = Table("listing", metadata, autoload_with=engine, schema=schema)
+
+    property_ids = [
+        int(property_id)
+        for property_id in pd.Series(property_ids).dropna().unique().tolist()
+    ]
+
+    if not property_ids:
+        print("listing: no property ids available, skipping sync")
+        return
+
+    df_listing = df_listing.where(pd.notnull(df_listing), None)
+    rows = df_listing.to_dict(orient="records")
+
+    delete_stmt = delete(table).where(
+        table.c.property_id.in_(bindparam("property_ids", expanding=True))
+    )
+
+    with engine.begin() as conn:
+        conn.execute(delete_stmt, {"property_ids": property_ids})
+        if rows:
+            conn.execute(table.insert(), rows)
+
+    print(
+        f"listing: replaced {len(rows)} rows across {len(property_ids)} properties"
+    )
+
+
 def main(df_housing):
     engine = get_engine()
 
@@ -131,6 +161,9 @@ def main(df_housing):
         text("SELECT property_id, link FROM public.property"),
         engine
     )
+    current_property_ids = property_lookup[
+        property_lookup["link"].isin(df_property["link"])
+    ]["property_id"]
 
     # -------------------------
     # 3. LISTING
@@ -149,11 +182,10 @@ def main(df_housing):
     df_listing = df_listing.drop(columns=["link"], errors="ignore")
     df_listing = df_listing.drop(columns=["listing_id"], errors="ignore")
 
-    upsert_dataframe(
-        df=df_listing,
-        table_name="listing",
+    sync_listing_table(
+        df_listing=df_listing,
         engine=engine,
-        conflict_cols=["property_id", "address", "bedrooms", "bathrooms", "price", "sqft", "availability", "max_occupants"]
+        property_ids=current_property_ids,
     )
 
     # -------------------------

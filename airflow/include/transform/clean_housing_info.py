@@ -65,7 +65,12 @@ def load_housing_info(housing_info):
     """
     # housing info is expected to be a dictionary with the web-scraped data
     # have to parse some data stored in the dict
+    if not housing_info:
+        return empty_housing_frames()
+
     df = pd.DataFrame(housing_info)
+    if df.empty or "link" not in df.columns:
+        return empty_housing_frames()
 
     #first off breaking down the floor plans
     df["link"] = df["link"].apply(normalize_link)
@@ -97,7 +102,7 @@ def load_housing_info(housing_info):
     df_listing = df_listing.reset_index(drop=True)
 
     df_property = df.drop_duplicates(subset="link", keep="first").reset_index(drop=True)
-    df_property =df_property[["property_id", "property_name", "housing_type", "distance", "link"]].copy()
+    df_property =df_property[["property_name", "housing_type", "distance", "link"]].copy()
 
 
 
@@ -125,6 +130,41 @@ def load_housing_info(housing_info):
         "property": df_property,
         "policies": df_policies,
         "amenities": df_amenities
+    }
+
+
+def empty_housing_frames():
+    return {
+        "listing": pd.DataFrame(
+            columns=[
+                "link",
+                "address",
+                "bedrooms",
+                "bathrooms",
+                "price",
+                "sqft",
+                "availability",
+                "max_occupants",
+            ]
+        ),
+        "property": pd.DataFrame(
+            columns=["property_name", "housing_type", "distance", "link", "description"]
+        ),
+        "policies": pd.DataFrame(
+            columns=[
+                "link",
+                "label",
+                "category",
+                "amount",
+                "frequency",
+                "value_type",
+                "is_varies",
+                "is_included",
+                "is_usage_based",
+                "is_free",
+            ]
+        ),
+        "amenities": pd.DataFrame(columns=["link", "amenity_name", "raw_value"]),
     }
 
 

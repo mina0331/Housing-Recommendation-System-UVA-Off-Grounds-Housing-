@@ -17,7 +17,7 @@ CREATE TABLE listing (
     price NUMERIC(10,2),
     sqft NUMERIC(10,2),
     availability TEXT,
-    max_occupants INTEGER,
+    max_occupants INTEGER
 
 );
 

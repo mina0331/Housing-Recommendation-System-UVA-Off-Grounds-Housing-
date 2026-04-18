@@ -18,6 +18,15 @@ from include.transform.clean_housing_info import main as clean_housing_info
 
 def run_pipeline():
     extracted_housing = extract_uva_offgrounds_housing()
+    if extracted_housing is None:
+        print("No housing listings were extracted; skipping transform and load.")
+        return
+    if hasattr(extracted_housing, "empty") and extracted_housing.empty:
+        print("No housing listings were extracted; skipping transform and load.")
+        return
+    if not hasattr(extracted_housing, "empty") and not extracted_housing:
+        print("No housing listings were extracted; skipping transform and load.")
+        return
     cleaned_housing = clean_housing_info(extracted_housing)
     migrate_to_db(cleaned_housing)
 
