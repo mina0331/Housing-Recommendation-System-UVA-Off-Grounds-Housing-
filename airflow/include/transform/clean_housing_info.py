@@ -308,7 +308,7 @@ def normalize_link(link: str) -> str:
     return link.rstrip("/")
 
 def main(housing_info):
-    load_housing_info(housing_info)
+    return load_housing_info(housing_info)
 
 
 

@@ -9,7 +9,7 @@ def extract_uva_offgrounds_housing():
     base_url = "https://offgroundshousing.student.virginia.edu/housing"
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
+        browser = p.chromium.launch(headless=True)
         pw_page = browser.new_page()
 
         page_num = 1
@@ -68,7 +68,7 @@ def extracting_housing_links(links):
     houses = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
+        browser = p.chromium.launch(headless=True)
         pw_page = browser.new_page()
 
         for link in links:
@@ -468,5 +468,4 @@ def main():
 if __name__ == "__main__":
     main()
                               
-
 

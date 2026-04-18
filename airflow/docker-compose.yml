@@ -8,6 +8,7 @@ x-airflow-common: &airflow-common
     AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "True"
   volumes:
     - ./dags:/opt/airflow/dags
+    - ./include:/opt/airflow/include
     - ./logs:/opt/airflow/logs
     - ./plugins:/opt/airflow/plugins
   depends_on:
