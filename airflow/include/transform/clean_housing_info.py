@@ -53,7 +53,7 @@ AMENITY_PATTERNS = {
 }
 
 
-def load_housing_info(housing_info):
+def load_housing_info(df):
     """
     Loads housing information into a House object.
     
@@ -61,14 +61,12 @@ def load_housing_info(housing_info):
         housing_info (dict): A dictionary containing housing information.
         
     Returns:
+
         House: An instance of the House class populated with the provided information.
     """
     # housing info is expected to be a dictionary with the web-scraped data
     # have to parse some data stored in the dict
-    if not housing_info:
-        return empty_housing_frames()
 
-    df = pd.DataFrame(housing_info)
     if df.empty or "link" not in df.columns:
         return empty_housing_frames()
 
@@ -95,7 +93,7 @@ def load_housing_info(housing_info):
 
     df = flatten_df(df, "charges")
     df = clean_df(df)
-
+    df = clean_listing(df)
     df = extract_housing_type(df)
 
     df_listing = df[["link", "address", "bedrooms", "bathrooms", "price", "sqft", "availability", "max_occupants"]].copy()
@@ -124,6 +122,7 @@ def load_housing_info(housing_info):
     df = df.rename(columns={"amenities_clean": "amenity_name"})
     df = df.rename(columns={"amenities": "raw_value"})
     df_amenities = df[["link", "amenity_name", "raw_value"]].copy()
+    df_amenities = df_amenities.drop_duplicates(subset=["link", "amenity_name", "raw_value"], keep="first").reset_index(drop=True)
 
     return {
         "listing": df_listing,
@@ -346,6 +345,19 @@ def normalize_link(link: str) -> str:
     link = link.strip().lower()
     link = link.replace("http://", "https://")
     return link.rstrip("/")
+
+def clean_listing(df):
+    df["max_occupants"] = (
+        df["max_occupants"]
+        .astype(str)
+        .str.extract(r"(\d+)", expand=False)
+    )
+    df["max_occupants"] = pd.to_numeric(df["max_occupants"], errors="coerce")
+    df["max_occupants"] = df["max_occupants"].astype("Int64")
+    df["price"] = pd.to_numeric(df["price"], errors="coerce")
+    df["availability"] = pd.to_datetime(df["availability"], errors="coerce")
+    df["availability"] = df["availability"].where(df["availability"].notna(), None)
+    return df
 
 def main(housing_info):
     return load_housing_info(housing_info)

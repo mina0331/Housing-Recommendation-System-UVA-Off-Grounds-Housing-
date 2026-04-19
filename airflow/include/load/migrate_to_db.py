@@ -44,11 +44,11 @@ def upsert_dataframe(df, table_name, engine, conflict_cols, schema="public"):
         for c in table.columns
         if c.name not in conflict_cols and not c.primary_key
     }
-
-    stmt = stmt.on_conflict_do_update(
-        index_elements=conflict_cols,
-        set_=update_cols
-    )
+    if update_cols:
+        stmt = stmt.on_conflict_do_update(
+            index_elements=conflict_cols,
+            set_=update_cols
+        )
 
     with engine.begin() as conn:
         conn.execute(stmt)
@@ -74,11 +74,11 @@ def sync_property_table(df_property, engine, schema="public"):
         for c in table.columns
         if c.name != "link" and not c.primary_key
     }
-
-    stmt = stmt.on_conflict_do_update(
-        index_elements=["link"],
-        set_=update_cols
-    )
+    if update_cols:
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["link"],
+            set_=update_cols
+        )
 
     current_urls = set(df_property["link"].dropna())
 
@@ -138,6 +138,7 @@ def sync_listing_table(df_listing, engine, property_ids, schema="public"):
 def main(df_housing):
     engine = get_engine()
 
+
     with engine.connect() as conn:
         print(conn.execute(text("SELECT 1")).scalar())
 
@@ -145,6 +146,7 @@ def main(df_housing):
     # 1. PROPERTY
     # -------------------------
     df_property = df_housing["property"].copy()
+
 
     # property_id should NOT be passed in
     df_property = df_property.drop(columns=["property_id"], errors="ignore")
@@ -169,6 +171,8 @@ def main(df_housing):
     # 3. LISTING
     # -------------------------
     df_listing = df_housing["listing"].copy()
+    df_listing = df_listing.replace({pd.NaT: None})
+    df_listing = df_listing.where(pd.notnull(df_listing), None)
 
     df_listing = df_listing.merge(
         property_lookup,
@@ -201,18 +205,20 @@ def main(df_housing):
 
     df_policy = df_policy.drop(columns=["link"], errors="ignore")
     df_policy = df_policy.drop(columns=["policy_id"], errors="ignore")
+    df_policy = df_policy.where(pd.notnull(df_policy), None)
 
     upsert_dataframe(
         df=df_policy,
         table_name="policy",
         engine=engine,
-        conflict_cols=["property_id", "label", "category"]
+        conflict_cols=["property_id", "label", "category", "amount", "frequency"]
     )
 
     # -------------------------
     # 5. AMENITY
     # -------------------------
     df_amenity = df_housing["amenities"].copy()
+    df_amenity = df_amenity.where(pd.notnull(df_amenity), None)
 
     df_amenity = df_amenity.merge(
         property_lookup,
@@ -226,5 +232,5 @@ def main(df_housing):
         df=df_amenity,
         table_name="property_amenity",
         engine=engine,
-        conflict_cols=["property_id", "amenity_name"]
+        conflict_cols=["property_id", "amenity_name", "raw_value"]
     )

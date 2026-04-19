@@ -32,6 +32,11 @@ Thumbs.db
 .env
 *.env
 
+
 # Test / temp files
 *.tmp
 *.bak
+
+#logs from airflow
+*.logs
+/airflow/logs/
