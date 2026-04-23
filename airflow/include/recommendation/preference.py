@@ -58,6 +58,11 @@ class HardConstraints:
     available_by: date | None = None
     require_parking: bool = False
     require_free_parking: bool = False
+    require_garage_parking: bool = False
+    require_street_parking: bool = False
+    require_reserved_parking: bool = False
+    require_covered_parking: bool = False
+    require_surface_lot_parking: bool = False
     require_laundry: bool = False
     require_furnished: bool = False
     require_pets_allowed: bool = False
@@ -80,6 +85,11 @@ class HardConstraints:
             available_by=_as_date(data.get("available_by")),
             require_parking=_as_bool(data.get("require_parking")),
             require_free_parking=_as_bool(data.get("require_free_parking")),
+            require_garage_parking=_as_bool(data.get("require_garage_parking")),
+            require_street_parking=_as_bool(data.get("require_street_parking")),
+            require_reserved_parking=_as_bool(data.get("require_reserved_parking")),
+            require_covered_parking=_as_bool(data.get("require_covered_parking")),
+            require_surface_lot_parking=_as_bool(data.get("require_surface_lot_parking")),
             require_laundry=_as_bool(data.get("require_laundry")),
             require_furnished=_as_bool(data.get("require_furnished")),
             require_pets_allowed=_as_bool(data.get("require_pets_allowed")),

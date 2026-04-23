@@ -101,6 +101,26 @@
                             <span>Free parking only</span>
                         </label>
                         <label class="check">
+                            <input type="checkbox" name="need_garage_parking" {% if form_values.need_garage_parking %}checked{% endif %}>
+                            <span>Garage parking</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="need_street_parking" {% if form_values.need_street_parking %}checked{% endif %}>
+                            <span>Street parking</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="need_reserved_parking" {% if form_values.need_reserved_parking %}checked{% endif %}>
+                            <span>Reserved parking</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="need_covered_parking" {% if form_values.need_covered_parking %}checked{% endif %}>
+                            <span>Covered parking</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="need_surface_lot_parking" {% if form_values.need_surface_lot_parking %}checked{% endif %}>
+                            <span>Surface lot parking</span>
+                        </label>
+                        <label class="check">
                             <input type="checkbox" name="need_laundry" {% if form_values.need_laundry %}checked{% endif %}>
                             <span>Laundry is a must</span>
                         </label>
@@ -151,7 +171,6 @@
                             </button>
                             <div class="ranking-item__body">
                                 <strong>{{ field.label }}</strong>
-                                <p>Higher priority gets more weight in the final ranking.</p>
                             </div>
                             <div class="ranking-item__controls">
                                 <button type="button" class="ghost-button rank-move-button" data-rank-move="up">Move up</button>
@@ -183,7 +202,6 @@
                             </button>
                             <div class="ranking-item__body">
                                 <strong>{{ field.label }}</strong>
-                                <p>Higher in the list gives this amenity more influence.</p>
                             </div>
                             <div class="ranking-item__controls">
                                 <button type="button" class="ghost-button rank-move-button" data-rank-move="up">Move up</button>

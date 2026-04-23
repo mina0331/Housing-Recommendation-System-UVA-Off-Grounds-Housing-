@@ -182,7 +182,7 @@ def create_listing_features_table(engine):
                          AND p.amount IS NOT NULL
                          AND (
                              p.category_text = 'parking'
-                             OR p.category_text LIKE '%parking%'
+                             OR p.category_text LIKE 'parking%'
                              OR p.label_text LIKE '%parking%'
                          )
                     THEN p.amount
@@ -193,7 +193,7 @@ def create_listing_features_table(engine):
                 CASE
                     WHEN (
                         p.category_text = 'parking'
-                        OR p.category_text LIKE '%parking%'
+                        OR p.category_text LIKE 'parking%'
                         OR p.label_text LIKE '%parking%'
                     )
                     THEN 1
@@ -204,17 +204,60 @@ def create_listing_features_table(engine):
                 CASE
                     WHEN (
                         p.category_text = 'parking'
-                        OR p.category_text LIKE '%parking%'
+                        OR p.category_text LIKE 'parking%'
                         OR p.label_text LIKE '%parking%'
                     )
                     AND (
                         p.label_text LIKE '%no fees%'
                         OR p.is_included
+                        OR COALESCE(p.amount, -1) = 0
                     )
                     THEN 1
                     ELSE 0
                 END
             ) AS has_free_parking,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'parking_garage'
+                         OR p.label_text LIKE '%garage%'
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS has_garage_parking,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'parking_street'
+                         OR p.label_text LIKE '%street%'
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS has_street_parking,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'parking_reserved'
+                         OR p.label_text LIKE '%reserved%'
+                         OR p.label_text LIKE '%assigned%'
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS has_reserved_parking,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'parking_covered'
+                         OR p.label_text LIKE '%covered%'
+                         OR p.label_text LIKE '%carport%'
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS has_covered_parking,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'parking_surface_lot'
+                         OR p.label_text LIKE '%surface lot%'
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS has_surface_lot_parking,
             MAX(
                 CASE
                     WHEN p.category_text IN ('dogs', 'cats', 'other_pets')
@@ -369,10 +412,63 @@ def create_listing_features_table(engine):
         CASE
             WHEN COALESCE(a.has_parking, 0) = 1
                  OR COALESCE(pol.has_parking_policy, 0) = 1
+                 OR COALESCE(pol.has_garage_parking, 0) = 1
+                 OR COALESCE(pol.has_street_parking, 0) = 1
+                 OR COALESCE(pol.has_reserved_parking, 0) = 1
+                 OR COALESCE(pol.has_covered_parking, 0) = 1
+                 OR COALESCE(pol.has_surface_lot_parking, 0) = 1
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '% parking%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%parking %'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%off-street%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%on-street%'
             THEN 1
             ELSE 0
         END AS has_parking,
-        COALESCE(pol.has_free_parking, 0) AS has_free_parking,
+        CASE
+            WHEN COALESCE(pol.has_free_parking, 0) = 1
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%parking is free%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%free parking%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%included parking%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%parking included%'
+            THEN 1
+            ELSE 0
+        END AS has_free_parking,
+        CASE
+            WHEN COALESCE(pol.has_garage_parking, 0) = 1
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%garage%'
+            THEN 1
+            ELSE 0
+        END AS has_garage_parking,
+        CASE
+            WHEN COALESCE(pol.has_street_parking, 0) = 1
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%street parking%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%on-street%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%on street%'
+            THEN 1
+            ELSE 0
+        END AS has_street_parking,
+        CASE
+            WHEN COALESCE(pol.has_reserved_parking, 0) = 1
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%reserved parking%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%reserved spaces%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%assigned spaces%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%assigned spots%'
+            THEN 1
+            ELSE 0
+        END AS has_reserved_parking,
+        CASE
+            WHEN COALESCE(pol.has_covered_parking, 0) = 1
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%covered parking%'
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%carport%'
+            THEN 1
+            ELSE 0
+        END AS has_covered_parking,
+        CASE
+            WHEN COALESCE(pol.has_surface_lot_parking, 0) = 1
+                 OR LOWER(COALESCE(pr.description, '')) LIKE '%surface lot%'
+            THEN 1
+            ELSE 0
+        END AS has_surface_lot_parking,
         COALESCE(a.has_pet_friendly, 0) AS has_pet_friendly,
         COALESCE(a.has_balcony_patio_deck, 0) AS has_balcony_patio_deck,
         COALESCE(a.has_air_conditioning, 0) AS has_air_conditioning,

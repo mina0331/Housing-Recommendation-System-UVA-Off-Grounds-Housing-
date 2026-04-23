@@ -316,7 +316,17 @@ def extract_housing_type(df):
 def extract_policies(df):
     #normalize text columns
     df["category"] = df["category"].astype("string").str.lower()
+    df["heading"] = df["heading"].astype("string").str.lower()
     df["frequency"] = df["frequency"].astype("string").str.lower()
+    df["category"] = [
+        normalize_policy_category(category, heading, label)
+        for category, heading, label in zip(
+            df["category"],
+            df["heading"],
+            df["label"],
+            strict=False,
+        )
+    ]
 
     df["summary.comments_clean"] = (
         df["summary.comments"]
@@ -395,6 +405,28 @@ def normalize_link(link: str) -> str:
     link = link.strip().lower()
     link = link.replace("http://", "https://")
     return link.rstrip("/")
+
+
+def normalize_policy_category(category, heading=None, label=None):
+    category_text = clean_text(category)
+    heading_text = clean_text(heading)
+    label_text = clean_text(label)
+    combined_text = " ".join(part for part in [heading_text, label_text] if part)
+
+    if category_text in {"parking", "additional_parking_options", "other_parking_fees", "garage_attached", "garage_detached"}:
+        if "reserved" in combined_text or "assigned" in combined_text:
+            return "parking_reserved"
+        if "garage" in combined_text or category_text in {"garage_attached", "garage_detached"}:
+            return "parking_garage"
+        if "street" in combined_text or "on-street" in combined_text or "on street" in combined_text:
+            return "parking_street"
+        if "covered" in combined_text or "carport" in combined_text:
+            return "parking_covered"
+        if "surface lot" in combined_text:
+            return "parking_surface_lot"
+        return "parking"
+
+    return category_text
 
 
 def normalize_availability(value):

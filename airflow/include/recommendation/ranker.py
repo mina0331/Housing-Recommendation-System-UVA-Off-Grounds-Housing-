@@ -68,6 +68,21 @@ def apply_hard_constraints(
     if hard.require_free_parking:
         mask &= filtered["has_free_parking"]
 
+    if hard.require_garage_parking:
+        mask &= filtered["has_garage_parking"]
+
+    if hard.require_street_parking:
+        mask &= filtered["has_street_parking"]
+
+    if hard.require_reserved_parking:
+        mask &= filtered["has_reserved_parking"]
+
+    if hard.require_covered_parking:
+        mask &= filtered["has_covered_parking"]
+
+    if hard.require_surface_lot_parking:
+        mask &= filtered["has_surface_lot_parking"]
+
     if hard.require_laundry:
         mask &= filtered["has_any_laundry"]
 
