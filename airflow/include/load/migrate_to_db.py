@@ -32,6 +32,7 @@ def upsert_dataframe(df, table_name, engine, conflict_cols, schema="public"):
         return
 
     df = df.where(pd.notnull(df), None)
+    df = df.drop_duplicates(subset=conflict_cols).reset_index(drop=True)
 
     metadata = MetaData()
     table = Table(table_name, metadata, autoload_with=engine, schema=schema)
@@ -48,6 +49,10 @@ def upsert_dataframe(df, table_name, engine, conflict_cols, schema="public"):
         stmt = stmt.on_conflict_do_update(
             index_elements=conflict_cols,
             set_=update_cols
+        )
+    else:
+        stmt = stmt.on_conflict_do_nothing(
+            index_elements=conflict_cols
         )
 
     with engine.begin() as conn:
