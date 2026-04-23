@@ -58,6 +58,7 @@ DEFAULT_FORM_VALUES = {
     "move_in_by": "",
     "move_in_by_must": False,
     "need_parking": False,
+    "need_free_parking": False,
     "need_laundry": False,
     "need_furnished": False,
     "need_pets": False,
@@ -194,6 +195,22 @@ def _rankings_to_weights(rankings: dict[str, int]) -> dict[str, float]:
     }
 
 
+def _ordered_ranked_fields(
+    fields: list[dict[str, str]],
+    form_values: dict,
+    prefix: str,
+) -> list[dict[str, str | int]]:
+    ordered = []
+    for index, field in enumerate(fields, start=1):
+        rank = _as_int(form_values.get(f"{prefix}{field['key']}"), index) or index
+        ordered.append({**field, "rank": rank, "default_rank": index})
+
+    ordered.sort(key=lambda field: (int(field["rank"]), int(field["default_rank"])))
+    for index, field in enumerate(ordered, start=1):
+        field["rank"] = index
+    return ordered
+
+
 def _build_request_payload(form_values: dict) -> dict:
     component_rankings = {
         field["key"]: _as_int(form_values.get(f"priority_{field['key']}"), index + 1) or (index + 1)
@@ -216,6 +233,7 @@ def _build_request_payload(form_values: dict) -> dict:
             "max_distance": form_values.get("distance") if form_values.get("distance_must") else None,
             "available_by": form_values.get("move_in_by") if form_values.get("move_in_by_must") else None,
             "require_parking": form_values.get("need_parking"),
+            "require_free_parking": form_values.get("need_free_parking"),
             "require_laundry": form_values.get("need_laundry"),
             "require_furnished": form_values.get("need_furnished"),
             "require_pets_allowed": form_values.get("need_pets"),
@@ -620,6 +638,7 @@ def _relaxation_candidates(
 
     boolean_relaxations = [
         ("require_parking", "If parking was optional"),
+        ("require_free_parking", "If free parking was optional"),
         ("require_laundry", "If laundry was optional"),
         ("require_furnished", "If furnished was optional"),
         ("require_pets_allowed", "If pet-friendly was optional"),
@@ -650,7 +669,9 @@ def _get_state() -> dict | None:
     if not state:
         return None
     state.setdefault("feedback", _empty_feedback())
-    state.setdefault("form_values", DEFAULT_FORM_VALUES.copy())
+    merged_form_values = DEFAULT_FORM_VALUES.copy()
+    merged_form_values.update(state.get("form_values") or {})
+    state["form_values"] = merged_form_values
     return state
 
 
@@ -707,10 +728,8 @@ def home():
     return render_template(
         "index.html",
         form_values=form_values,
-        priority_fields=PRIORITY_FIELDS,
-        amenity_fields=AMENITY_FIELDS,
-        priority_options=_priority_options(PRIORITY_FIELDS),
-        amenity_options=_priority_options(AMENITY_FIELDS),
+        priority_fields=_ordered_ranked_fields(PRIORITY_FIELDS, form_values, "priority_"),
+        amenity_fields=_ordered_ranked_fields(AMENITY_FIELDS, form_values, "amenity_priority_"),
     )
 
 

@@ -241,7 +241,7 @@
                 <div class="amenities-card__header">
                     <div>
                         <span class="metric-label">Amenities</span>
-                        <p class="amenities-card__copy">Load normalized amenities, then open any item for specifics.</p>
+                        <p class="amenities-card__copy">Click here to see all amenities for this listing.</p>
                     </div>
                     <button
                         type="button"

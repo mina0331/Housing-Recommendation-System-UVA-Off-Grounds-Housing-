@@ -454,8 +454,96 @@ select:focus {
     gap: 12px;
 }
 
-.rank-field select {
-    max-width: 100px;
+.ranking-board {
+    display: grid;
+    gap: 12px;
+}
+
+.ranking-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 12px;
+}
+
+.ranking-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: rgba(255, 255, 255, 0.46);
+    transition: border-color 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+}
+
+.ranking-item.is-dragging {
+    opacity: 0.58;
+    border-color: rgba(15, 118, 110, 0.45);
+    box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.18);
+}
+
+.ranking-item__position {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: rgba(15, 118, 110, 0.12);
+    color: var(--accent-dark);
+    font-weight: 700;
+    flex: 0 0 auto;
+}
+
+.ranking-item__handle {
+    border: 1px dashed rgba(24, 33, 38, 0.2);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.54);
+    color: var(--accent-dark);
+    font-weight: 600;
+    padding: 10px 14px;
+    cursor: grab;
+    flex: 0 0 auto;
+}
+
+.ranking-item__handle:active {
+    cursor: grabbing;
+}
+
+.ranking-item__body {
+    flex: 1 1 240px;
+    min-width: 220px;
+}
+
+.ranking-item__body strong {
+    display: block;
+    margin-bottom: 4px;
+}
+
+.ranking-item__body p {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.5;
+    font-size: 0.9rem;
+}
+
+.ranking-item__controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-left: auto;
+}
+
+.rank-move-button {
+    padding: 10px 14px;
+    background: rgba(255, 255, 255, 0.54);
+}
+
+.rank-move-button:disabled {
+    opacity: 0.46;
+    cursor: not-allowed;
 }
 
 .form-actions {
@@ -644,8 +732,9 @@ select:focus {
         grid-template-columns: 1fr;
     }
 
-    .rank-field select {
-        max-width: 100%;
+    .ranking-item__controls {
+        width: 100%;
+        margin-left: 0;
     }
 }
 

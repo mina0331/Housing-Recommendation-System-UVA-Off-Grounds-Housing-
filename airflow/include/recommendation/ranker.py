@@ -65,6 +65,9 @@ def apply_hard_constraints(
     if hard.require_parking:
         mask &= filtered["has_parking"]
 
+    if hard.require_free_parking:
+        mask &= filtered["has_free_parking"]
+
     if hard.require_laundry:
         mask &= filtered["has_any_laundry"]
 
@@ -171,7 +174,9 @@ def build_match_reasons(row: pd.Series) -> str:
     elif pd.notna(row.get("days_until_available")):
         reasons.append(f"available in {int(row['days_until_available'])} days")
 
-    if bool(row.get("has_parking")):
+    if bool(row.get("has_free_parking")):
+        reasons.append("free parking")
+    elif bool(row.get("has_parking")):
         reasons.append("parking")
     if bool(row.get("has_any_laundry")):
         reasons.append("laundry")

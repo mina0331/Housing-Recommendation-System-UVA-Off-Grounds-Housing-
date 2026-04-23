@@ -191,6 +191,32 @@ def create_listing_features_table(engine):
             ) AS parking_fee_monthly,
             MAX(
                 CASE
+                    WHEN (
+                        p.category_text = 'parking'
+                        OR p.category_text LIKE '%parking%'
+                        OR p.label_text LIKE '%parking%'
+                    )
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS has_parking_policy,
+            MAX(
+                CASE
+                    WHEN (
+                        p.category_text = 'parking'
+                        OR p.category_text LIKE '%parking%'
+                        OR p.label_text LIKE '%parking%'
+                    )
+                    AND (
+                        p.label_text LIKE '%no fees%'
+                        OR p.is_included
+                    )
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS has_free_parking,
+            MAX(
+                CASE
                     WHEN p.category_text IN ('dogs', 'cats', 'other_pets')
                          OR p.label_text LIKE '%pets allowed%'
                     THEN 1
@@ -340,7 +366,13 @@ def create_listing_features_table(engine):
         COALESCE(a.has_gym, 0) AS has_gym,
         COALESCE(a.has_laundry_in_unit, 0) AS has_laundry_in_unit,
         COALESCE(a.has_laundry_shared, 0) AS has_laundry_shared,
-        COALESCE(a.has_parking, 0) AS has_parking,
+        CASE
+            WHEN COALESCE(a.has_parking, 0) = 1
+                 OR COALESCE(pol.has_parking_policy, 0) = 1
+            THEN 1
+            ELSE 0
+        END AS has_parking,
+        COALESCE(pol.has_free_parking, 0) AS has_free_parking,
         COALESCE(a.has_pet_friendly, 0) AS has_pet_friendly,
         COALESCE(a.has_balcony_patio_deck, 0) AS has_balcony_patio_deck,
         COALESCE(a.has_air_conditioning, 0) AS has_air_conditioning,
