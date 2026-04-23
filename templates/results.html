@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Recommendation Results</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="page-shell results-shell">
+        <section class="hero-panel compact-hero">
+            <p class="eyebrow">Your Matches</p>
+            <h1>{{ result_count }} listing{{ "" if result_count == 1 else "s" }} fit your search.</h1>
+            <p class="hero-copy">
+                React to any listing below. A hated one disappears, and loved places pull in similar options.
+            </p>
+            <div class="hero-badges">
+                <span>{{ feedback_summary.love }} loved</span>
+                <span>{{ feedback_summary.like }} liked</span>
+                <span>{{ feedback_summary.hate }} hidden</span>
+            </div>
+            <div class="hero-actions">
+                <a class="primary-button" href="{{ url_for('home') }}">Adjust Search</a>
+                <form action="{{ url_for('reset_feedback') }}" method="post">
+                    <button type="submit" class="ghost-button">Clear Reactions</button>
+                </form>
+            </div>
+        </section>
+
+        {% if error_message %}
+        <section class="status-card error-card">
+            <h2>Could not load matches</h2>
+            <p>{{ error_message }}</p>
+        </section>
+        {% elif not results %}
+        <section class="status-card empty-card">
+            <h2>No listings matched what you asked for.</h2>
+            {% if suggestions %}
+            <p>Here are the smallest changes that would open the door to real matches.</p>
+            <div class="suggestion-grid">
+                {% for suggestion in suggestions %}
+                <article class="suggestion-card">
+                    <h3>{{ suggestion.title }}</h3>
+                    <p>{{ suggestion.detail }}</p>
+                    {% if suggestion.example_link %}
+                    <a class="text-link" href="{{ suggestion.example_link }}" target="_blank" rel="noopener noreferrer">
+                        Preview {{ suggestion.example_name or "a listing" }}
+                    </a>
+                    {% endif %}
+                </article>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p>Try widening your budget, distance, timing, or must-have list.</p>
+            {% endif %}
+            <a class="ghost-button" href="{{ url_for('home') }}">Back to search</a>
+        </section>
+        {% else %}
+        <section class="results-grid">
+            {% for listing in results %}
+            <article class="listing-card">
+                <div class="listing-card__header">
+                    <div>
+                        <p class="listing-rank">Match {{ listing.match_percent }}%</p>
+                        <h2>{{ listing.property_name }}</h2>
+                        <p class="listing-address">{{ listing.address }}</p>
+                    </div>
+                    {% if listing.link %}
+                    <a class="text-link" href="{{ listing.link }}" target="_blank" rel="noopener noreferrer">Open listing</a>
+                    {% endif %}
+                </div>
+
+                <p class="match-reasons">{{ listing.match_reasons }}</p>
+                {% if listing.feedback_note %}
+                <p class="feedback-note">{{ listing.feedback_note }}</p>
+                {% endif %}
+
+                <div class="metric-grid">
+                    <div class="metric">
+                        <span class="metric-label">Monthly</span>
+                        <strong>{{ listing.total_monthly_cost or listing.price or "Unknown" }}</strong>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Move-in</span>
+                        <strong>{{ listing.move_in_cost or "Unknown" }}</strong>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Distance</span>
+                        <strong>{{ listing.distance or "Unknown" }}</strong>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Availability</span>
+                        <strong>{{ listing.availability_display }}</strong>
+                    </div>
+                </div>
+
+                <div class="detail-row">
+                    <span>{{ listing.bedrooms or "?" }} bd</span>
+                    <span>{{ listing.bathrooms or "?" }} ba</span>
+                    <span>{{ listing.sqft or "sqft unknown" }}</span>
+                    <span>{% if listing.max_occupants %}max {{ listing.max_occupants }}{% else %}occupancy unknown{% endif %}</span>
+                </div>
+
+                <div class="tag-row">
+                    {% if listing.has_parking %}<span class="tag">Parking</span>{% endif %}
+                    {% if listing.has_any_laundry %}<span class="tag">Laundry</span>{% endif %}
+                    {% if listing.has_gym %}<span class="tag">Gym</span>{% endif %}
+                    {% if listing.has_furnished %}<span class="tag">Furnished</span>{% endif %}
+                    {% if listing.pets_allowed %}<span class="tag">Pets</span>{% endif %}
+                </div>
+
+                <form action="{{ url_for('feedback') }}" method="post" class="reaction-form">
+                    <input type="hidden" name="listing_id" value="{{ listing.listing_id }}">
+                    <button type="submit" name="reaction" value="love" class="reaction-button love{% if listing.user_reaction == 'love' %} is-active{% endif %}">Love</button>
+                    <button type="submit" name="reaction" value="like" class="reaction-button like{% if listing.user_reaction == 'like' %} is-active{% endif %}">Like</button>
+                    <button type="submit" name="reaction" value="hate" class="reaction-button hate">Hate</button>
+                </form>
+            </article>
+            {% endfor %}
+        </section>
+        {% endif %}
+    </main>
+</body>
+</html>

@@ -1,11 +1,172 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Housing Recommender</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UVA Housing Recommender</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <h1>UVA Housing Recommender</h1>
-    <p>Get a list of housing options based on your preferences!</p>
+    <main class="page-shell">
+        <section class="hero-panel">
+            <p class="eyebrow">Housing Match</p>
+            <h1>Tell us what matters, and we’ll surface the best-fit listings.</h1>
+            <p class="hero-copy">
+                Fill in your basics, mark the true dealbreakers, and rank what matters most.
+                After you see results, you can react to listings and the page will learn from it.
+            </p>
+            <div class="hero-badges">
+                <span>Must-haves</span>
+                <span>Ranked priorities</span>
+                <span>Live feedback</span>
+            </div>
+        </section>
+
+        <section class="form-panel">
+            <form action="{{ url_for('recommend') }}" method="post" class="preference-form">
+                <div class="section-header">
+                    <h2>Your Search</h2>
+                    <p>Leave anything blank if you are flexible.</p>
+                </div>
+
+                <section class="form-section">
+                    <h3>Your Basics</h3>
+                    <div class="field-grid">
+                        <label class="field">
+                            <span>Listings to show</span>
+                            <input type="number" name="limit" min="1" max="50" value="{{ form_values.limit }}">
+                        </label>
+                        <label class="field">
+                            <span>Minimum bedrooms</span>
+                            <input type="number" step="0.5" min="0" name="min_bedrooms" value="{{ form_values.min_bedrooms }}">
+                        </label>
+                        <label class="field">
+                            <span>How many people need to fit</span>
+                            <input type="number" min="1" name="party_size" value="{{ form_values.party_size }}">
+                        </label>
+                    </div>
+                </section>
+
+                <section class="form-section">
+                    <h3>Budgets, Timing, and Distance</h3>
+                    <p class="section-note">Check “must” only when that limit cannot be broken.</p>
+                    <div class="limit-grid">
+                        <label class="field">
+                            <span>Monthly budget</span>
+                            <input type="number" min="0" step="50" name="monthly_budget" value="{{ form_values.monthly_budget }}">
+                        </label>
+                        <label class="must-toggle">
+                            <input type="checkbox" name="monthly_budget_must" {% if form_values.monthly_budget_must %}checked{% endif %}>
+                            <span>Must stay within this</span>
+                        </label>
+
+                        <label class="field">
+                            <span>Move-in budget</span>
+                            <input type="number" min="0" step="50" name="move_in_budget" value="{{ form_values.move_in_budget }}">
+                        </label>
+                        <label class="must-toggle">
+                            <input type="checkbox" name="move_in_budget_must" {% if form_values.move_in_budget_must %}checked{% endif %}>
+                            <span>Must stay within this</span>
+                        </label>
+
+                        <label class="field">
+                            <span>Farthest distance from campus</span>
+                            <input type="number" min="0" step="0.1" name="distance" value="{{ form_values.distance }}">
+                        </label>
+                        <label class="must-toggle">
+                            <input type="checkbox" name="distance_must" {% if form_values.distance_must %}checked{% endif %}>
+                            <span>Must stay within this</span>
+                        </label>
+
+                        <label class="field">
+                            <span>Ideal move-in by date</span>
+                            <input type="date" name="move_in_by" value="{{ form_values.move_in_by }}">
+                        </label>
+                        <label class="must-toggle">
+                            <input type="checkbox" name="move_in_by_must" {% if form_values.move_in_by_must %}checked{% endif %}>
+                            <span>Must be ready by then</span>
+                        </label>
+                    </div>
+                </section>
+
+                <section class="form-section">
+                    <h3>Dealbreakers</h3>
+                    <div class="checkbox-grid">
+                        <label class="check">
+                            <input type="checkbox" name="need_parking" {% if form_values.need_parking %}checked{% endif %}>
+                            <span>Parking is a must</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="need_laundry" {% if form_values.need_laundry %}checked{% endif %}>
+                            <span>Laundry is a must</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="need_furnished" {% if form_values.need_furnished %}checked{% endif %}>
+                            <span>Furnished is a must</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="need_pets" {% if form_values.need_pets %}checked{% endif %}>
+                            <span>Pet-friendly is a must</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="need_cats" {% if form_values.need_cats %}checked{% endif %}>
+                            <span>Cats must be allowed</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="need_dogs" {% if form_values.need_dogs %}checked{% endif %}>
+                            <span>Dogs must be allowed</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="skip_contact_only" {% if form_values.skip_contact_only %}checked{% endif %}>
+                            <span>Skip “contact property” listings</span>
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" name="skip_unavailable" {% if form_values.skip_unavailable %}checked{% endif %}>
+                            <span>Skip unavailable listings</span>
+                        </label>
+                    </div>
+                </section>
+
+                <section class="form-section">
+                    <h3>What Matters Most?</h3>
+                    <p class="section-note">Rank these from 1 to {{ priority_options|length }}. 1 means most important.</p>
+                    <div class="ranking-grid">
+                        {% for field in priority_fields %}
+                        <label class="field rank-field">
+                            <span>{{ field.label }}</span>
+                            <select name="priority_{{ field.key }}">
+                                {% for option in priority_options %}
+                                <option value="{{ option }}" {% if form_values['priority_' ~ field.key]|int == option %}selected{% endif %}>{{ option }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </section>
+
+                <section class="form-section">
+                    <h3>Rank the Extras</h3>
+                    <p class="section-note">This helps break ties between similar places.</p>
+                    <div class="ranking-grid">
+                        {% for field in amenity_fields %}
+                        <label class="field rank-field">
+                            <span>{{ field.label }}</span>
+                            <select name="amenity_priority_{{ field.key }}">
+                                {% for option in amenity_options %}
+                                <option value="{{ option }}" {% if form_values['amenity_priority_' ~ field.key]|int == option %}selected{% endif %}>{{ option }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </section>
+
+                <div class="form-actions">
+                    <button type="submit" class="primary-button">Show Listings</button>
+                    <a class="ghost-button" href="{{ url_for('health_db') }}">Check DB Health</a>
+                </div>
+            </form>
+        </section>
+    </main>
 </body>
 </html>
