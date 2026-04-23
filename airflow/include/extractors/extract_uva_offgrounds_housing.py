@@ -149,6 +149,47 @@ def extract_promotion(soup):
     return None
 
 
+def _normalize_floor_plan_header(text):
+    return re.sub(r"\s+", " ", (text or "")).strip().lower()
+
+
+def _floor_plan_header_map(floor_plan_container):
+    headers = {}
+    for index, header in enumerate(floor_plan_container.select("thead th")):
+        label = _normalize_floor_plan_header(header.get_text(" ", strip=True))
+        if label:
+            headers[label] = index
+    return headers
+
+
+def _find_row_cell(row, header_map, *header_names):
+    cells = row.find_all("td", recursive=False)
+    if not cells:
+        cells = row.find_all("td")
+
+    for header_name in header_names:
+        index = header_map.get(header_name)
+        if index is not None and index < len(cells):
+            return cells[index]
+    return None
+
+
+def _select_floor_plan_cell(row, header_map, selector, *header_names):
+    cell = row.select_one(selector)
+    if cell:
+        return cell
+    return _find_row_cell(row, header_map, *header_names)
+
+
+def infer_frequency(category, raw_value):
+    frequency = extract_frequency(raw_value)
+    if frequency:
+        return frequency
+    if category == "one_time_basics" and extract_amount(raw_value) is not None:
+        return "one_time"
+    return None
+
+
 def extract_floor_plans(floor_plan_container):
     floor_plans = []
 
@@ -156,7 +197,8 @@ def extract_floor_plans(floor_plan_container):
         print("[DEBUG] No floor plan container found")
         return floor_plans
 
-    rows = floor_plan_container.select('tr.floor-plan-row.hide-xs[data-qaid="floorPlanRow"]')
+    header_map = _floor_plan_header_map(floor_plan_container)
+    rows = floor_plan_container.select('tr.floor-plan-row[data-qaid="floorPlanRow"]')
     print(f"[DEBUG] Found {len(rows)} desktop floor plan rows")
 
     for i, row in enumerate(rows, start=1):
@@ -170,12 +212,52 @@ def extract_floor_plans(floor_plan_container):
         availability = None
         max_occupants = None
 
-        beds_tag = row.select_one('td[data-qaid="beds"]')
-        baths_tag = row.select_one('td[data-qaid="baths"]')
-        price_tag = row.select_one('td[data-qaid="price"]')
-        sqft_tag = row.select_one('td[data-qaid="sqFeet"]')
-        availability_tag = row.select_one('td[data-qaid="availability"]')
-        occupants_tag = row.select_one('td[data-qaid="maxOccupants"]')
+        beds_tag = _select_floor_plan_cell(
+            row,
+            header_map,
+            'td[data-qaid="beds"]',
+            "beds",
+            "bedrooms",
+        )
+        baths_tag = _select_floor_plan_cell(
+            row,
+            header_map,
+            'td[data-qaid="baths"]',
+            "baths",
+            "bathrooms",
+        )
+        price_tag = _select_floor_plan_cell(
+            row,
+            header_map,
+            'td[data-qaid="price"]',
+            "price",
+        )
+        sqft_tag = _select_floor_plan_cell(
+            row,
+            header_map,
+            'td[data-qaid="sqFeet"]',
+            "sq feet",
+            "sq. feet",
+            "sqft",
+            "square feet",
+            "square footage",
+        )
+        availability_tag = _select_floor_plan_cell(
+            row,
+            header_map,
+            'td[data-qaid="availability"]',
+            "beginning date",
+            "availability",
+            "available",
+        )
+        occupants_tag = _select_floor_plan_cell(
+            row,
+            header_map,
+            'td[data-qaid="maxOccupants"]',
+            "max occupants",
+            "occupants",
+            "max residents",
+        )
 
         if beds_tag:
             bedrooms = beds_tag.get_text(" ", strip=True)
@@ -277,7 +359,7 @@ def extract_parking_pet_info(fees_section):
                         "label": label,
                         "raw_value": raw_value,
                         "amount": extract_amount(raw_value),
-                        "frequency": extract_frequency(raw_value),
+                        "frequency": infer_frequency(category, raw_value),
                         "raw_text": f"{label} {raw_value}".strip() if raw_value else label,
                         "is_varies": is_varies,
                         "is_included": is_included,

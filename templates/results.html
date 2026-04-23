@@ -109,6 +109,27 @@
                     {% if listing.pets_allowed %}<span class="tag">Pets</span>{% endif %}
                 </div>
 
+                {% if listing.property_id %}
+                <section class="amenities-card" data-amenities-card data-property-id="{{ listing.property_id }}">
+                    <div class="amenities-card__header">
+                        <div>
+                            <span class="metric-label">Amenities</span>
+                            <p class="amenities-card__copy">Load normalized amenities, then open any item for specifics.</p>
+                        </div>
+                        <button
+                            type="button"
+                            class="ghost-button amenities-toggle"
+                            data-amenities-toggle
+                            data-property-id="{{ listing.property_id }}"
+                            aria-expanded="false"
+                        >
+                            Show amenities
+                        </button>
+                    </div>
+                    <div class="amenities-panel" data-amenities-panel hidden></div>
+                </section>
+                {% endif %}
+
                 <form action="{{ url_for('feedback') }}" method="post" class="reaction-form">
                     <input type="hidden" name="listing_id" value="{{ listing.listing_id }}">
                     <button type="submit" name="reaction" value="love" class="reaction-button love{% if listing.user_reaction == 'love' %} is-active{% endif %}">Love</button>
@@ -120,5 +141,6 @@
         </section>
         {% endif %}
     </main>
+    <script src="{{ url_for('static', filename='listing_amenities.js') }}"></script>
 </body>
 </html>

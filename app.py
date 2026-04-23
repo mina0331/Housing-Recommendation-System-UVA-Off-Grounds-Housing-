@@ -82,6 +82,59 @@ DEFAULT_FORM_VALUES = {
     "amenity_priority_transportation": "7",
 }
 
+AMENITY_DISPLAY_NAMES = {
+    "pool": "Pool",
+    "gym": "Gym",
+    "laundry_in_unit": "Laundry in Unit",
+    "laundry_shared": "Shared Laundry",
+    "parking": "Parking",
+    "pet_friendly": "Pet Friendly",
+    "balcony_patio_deck": "Balcony / Patio / Deck",
+    "air_conditioning": "Air Conditioning",
+    "heating": "Heating",
+    "internet_wifi": "Internet / Wi-Fi",
+    "furnished": "Furnished",
+    "storage": "Storage",
+    "outdoor_space": "Outdoor Space",
+    "appliances_kitchen": "Kitchen Appliances",
+    "flooring": "Flooring",
+    "accessibility": "Accessibility",
+    "security_access": "Security / Access",
+    "workspace_business": "Workspace / Business Center",
+    "package_mail": "Package / Mail",
+    "transportation": "Transportation",
+    "sports_recreation": "Sports / Recreation",
+    "utilities_included": "Utilities Included",
+    "management_services": "Management Services",
+}
+
+AMENITY_ORDER = [
+    "parking",
+    "laundry_in_unit",
+    "laundry_shared",
+    "gym",
+    "pool",
+    "furnished",
+    "air_conditioning",
+    "heating",
+    "internet_wifi",
+    "appliances_kitchen",
+    "balcony_patio_deck",
+    "pet_friendly",
+    "storage",
+    "outdoor_space",
+    "workspace_business",
+    "package_mail",
+    "transportation",
+    "sports_recreation",
+    "utilities_included",
+    "management_services",
+    "flooring",
+    "accessibility",
+    "security_access",
+]
+AMENITY_ORDER_INDEX = {key: index for index, key in enumerate(AMENITY_ORDER)}
+
 
 def _checkbox_value(form, key: str) -> bool:
     return form.get(key) == "on"
@@ -269,6 +322,62 @@ def _build_suggestion(
     }
 
 
+def _amenity_display_name(key: str) -> str:
+    return AMENITY_DISPLAY_NAMES.get(
+        key,
+        key.replace("_", " ").replace("/", " / ").title(),
+    )
+
+
+def _load_property_amenities(property_id: int) -> list[dict]:
+    sql = text(
+        """
+        SELECT amenity_name, raw_value
+        FROM public.property_amenity
+        WHERE property_id = :property_id
+        ORDER BY amenity_name NULLS LAST, raw_value NULLS LAST
+        """
+    )
+    frame = pd.read_sql(sql, get_engine(), params={"property_id": property_id})
+    if frame.empty:
+        return []
+
+    grouped: dict[str, dict] = {}
+    for _, row in frame.iterrows():
+        amenity_key = _null_if_na(row.get("amenity_name"))
+        if not amenity_key:
+            continue
+
+        entry = grouped.setdefault(
+            amenity_key,
+            {
+                "key": amenity_key,
+                "name": _amenity_display_name(amenity_key),
+                "specifics": [],
+            },
+        )
+
+        raw_value = _null_if_na(row.get("raw_value"))
+        if raw_value is None:
+            continue
+
+        raw_text = str(raw_value).strip()
+        if raw_text and raw_text not in entry["specifics"]:
+            entry["specifics"].append(raw_text)
+
+    amenities = list(grouped.values())
+    for amenity in amenities:
+        amenity["specifics"].sort(key=str.lower)
+
+    amenities.sort(
+        key=lambda amenity: (
+            AMENITY_ORDER_INDEX.get(amenity["key"], len(AMENITY_ORDER_INDEX)),
+            amenity["name"].lower(),
+        )
+    )
+    return amenities
+
+
 def _serialize_results(df: pd.DataFrame, feedback: dict[str, list[int]]) -> list[dict]:
     feedback_lookup = {}
     for reaction, listing_ids in feedback.items():
@@ -281,6 +390,7 @@ def _serialize_results(df: pd.DataFrame, feedback: dict[str, list[int]]) -> list
         rows.append(
             {
                 "listing_id": listing_id,
+                "property_id": None if pd.isna(row.get("property_id")) else int(float(row["property_id"])),
                 "property_name": row.get("property_name"),
                 "address": row.get("address"),
                 "link": row.get("link"),
@@ -410,8 +520,6 @@ def _serialize_browse_listings(df: pd.DataFrame) -> list[dict]:
                 "pets_allowed": bool(row.get("pets_allowed")) or bool(row.get("cats_allowed")) or bool(row.get("dogs_allowed")),
                 "cats_allowed": bool(row.get("cats_allowed")),
                 "dogs_allowed": bool(row.get("dogs_allowed")),
-                "latitude": None,
-                "longitude": None,
             }
         )
     return rows
@@ -615,6 +723,26 @@ def api_listings():
                 "status": "ok",
                 "count": len(listings),
                 "listings": listings,
+            }
+        )
+    except Exception as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 500
+
+
+@app.route("/api/property-amenities")
+def api_property_amenities():
+    property_id = _as_int(request.args.get("property_id"))
+    if property_id is None:
+        return jsonify({"status": "error", "message": "property_id is required"}), 400
+
+    try:
+        amenities = _load_property_amenities(property_id)
+        return jsonify(
+            {
+                "status": "ok",
+                "property_id": property_id,
+                "count": len(amenities),
+                "amenities": amenities,
             }
         )
     except Exception as exc:

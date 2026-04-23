@@ -98,7 +98,10 @@ def create_listing_features_table(engine):
             ) AS mandatory_monthly_fees,
             SUM(
                 CASE
-                    WHEN p.frequency_text IN ('one_time', 'occurrence', 'lease')
+                    WHEN (
+                             p.frequency_text IN ('one_time', 'occurrence', 'lease')
+                             OR p.category_text = 'one_time_basics'
+                         )
                          AND p.amount IS NOT NULL
                          AND NOT (
                              p.label_text LIKE '%deposit%'

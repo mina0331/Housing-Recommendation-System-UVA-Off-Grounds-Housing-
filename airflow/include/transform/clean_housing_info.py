@@ -106,6 +106,8 @@ def load_housing_info(df):
 
 
 
+    df_amenities = df[["link", "amenities"]].copy()
+
     #normalizing all policies/ services
     df = extract_policies(df)
     descriptions = (
@@ -122,8 +124,8 @@ def load_housing_info(df):
         "value_type", "is_varies", "is_included", "is_usage_based", "is_free"
     ]].copy()
 
-    df_amenities = df[["link", "amenities"]].copy()
     df_amenities = df_amenities.rename(columns={"amenities": "raw_value"})
+    df_amenities = df_amenities.dropna(subset=["raw_value"]).reset_index(drop=True)
     df_amenities["amenity_name"] = df_amenities["raw_value"].apply(map_amenity)
     df_amenities = df_amenities.explode("amenity_name").reset_index(drop=True)
     df_amenities = df_amenities[df_amenities["amenity_name"].notna()]
@@ -394,6 +396,24 @@ def normalize_link(link: str) -> str:
     link = link.replace("http://", "https://")
     return link.rstrip("/")
 
+
+def normalize_availability(value):
+    if pd.isna(value):
+        return None
+    if isinstance(value, pd.Timestamp):
+        return value.strftime("%Y-%m-%d")
+
+    text = str(value).strip()
+    if not text or text.lower() in {"none", "nan", "nat"}:
+        return None
+
+    match = re.search(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b", text)
+    if match:
+        return match.group(0)
+
+    return text
+
+
 def clean_listing(df):
     df["max_occupants"] = (
         df["max_occupants"]
@@ -403,8 +423,7 @@ def clean_listing(df):
     df["max_occupants"] = pd.to_numeric(df["max_occupants"], errors="coerce")
     df["max_occupants"] = df["max_occupants"].astype("Int64")
     df["price"] = pd.to_numeric(df["price"], errors="coerce")
-    df["availability"] = pd.to_datetime(df["availability"], errors="coerce")
-    df["availability"] = df["availability"].where(df["availability"].notna(), None)
+    df["availability"] = df["availability"].apply(normalize_availability)
     return df
 
 def main(housing_info):

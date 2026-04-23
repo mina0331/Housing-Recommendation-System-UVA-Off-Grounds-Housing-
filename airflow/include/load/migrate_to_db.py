@@ -140,6 +140,70 @@ def sync_listing_table(df_listing, engine, property_ids, schema="public"):
     )
 
 
+def sync_policy_table(df_policy, engine, property_ids, schema="public"):
+    metadata = MetaData()
+    table = Table("policy", metadata, autoload_with=engine, schema=schema)
+
+    property_ids = [
+        int(property_id)
+        for property_id in pd.Series(property_ids).dropna().unique().tolist()
+    ]
+
+    if not property_ids:
+        print("policy: no property ids available, skipping sync")
+        return
+
+    df_policy = df_policy.where(pd.notnull(df_policy), None)
+    conflict_cols = ["property_id", "label", "category", "amount", "frequency"]
+    df_policy = df_policy.drop_duplicates(subset=conflict_cols).reset_index(drop=True)
+    rows = df_policy.to_dict(orient="records")
+
+    delete_stmt = delete(table).where(
+        table.c.property_id.in_(bindparam("property_ids", expanding=True))
+    )
+
+    with engine.begin() as conn:
+        conn.execute(delete_stmt, {"property_ids": property_ids})
+        if rows:
+            conn.execute(table.insert(), rows)
+
+    print(
+        f"policy: replaced {len(rows)} rows across {len(property_ids)} properties"
+    )
+
+
+def sync_property_amenity_table(df_amenity, engine, property_ids, schema="public"):
+    metadata = MetaData()
+    table = Table("property_amenity", metadata, autoload_with=engine, schema=schema)
+
+    property_ids = [
+        int(property_id)
+        for property_id in pd.Series(property_ids).dropna().unique().tolist()
+    ]
+
+    if not property_ids:
+        print("property_amenity: no property ids available, skipping sync")
+        return
+
+    df_amenity = df_amenity.where(pd.notnull(df_amenity), None)
+    conflict_cols = ["property_id", "amenity_name", "raw_value"]
+    df_amenity = df_amenity.drop_duplicates(subset=conflict_cols).reset_index(drop=True)
+    rows = df_amenity.to_dict(orient="records")
+
+    delete_stmt = delete(table).where(
+        table.c.property_id.in_(bindparam("property_ids", expanding=True))
+    )
+
+    with engine.begin() as conn:
+        conn.execute(delete_stmt, {"property_ids": property_ids})
+        if rows:
+            conn.execute(table.insert(), rows)
+
+    print(
+        f"property_amenity: replaced {len(rows)} rows across {len(property_ids)} properties"
+    )
+
+
 def main(df_housing):
     engine = get_engine()
 
@@ -212,11 +276,10 @@ def main(df_housing):
     df_policy = df_policy.drop(columns=["policy_id"], errors="ignore")
     df_policy = df_policy.where(pd.notnull(df_policy), None)
 
-    upsert_dataframe(
-        df=df_policy,
-        table_name="policy",
+    sync_policy_table(
+        df_policy=df_policy,
         engine=engine,
-        conflict_cols=["property_id", "label", "category", "amount", "frequency"]
+        property_ids=current_property_ids,
     )
 
     # -------------------------
@@ -233,9 +296,8 @@ def main(df_housing):
 
     df_amenity = df_amenity.drop(columns=["link"], errors="ignore")
 
-    upsert_dataframe(
-        df=df_amenity,
-        table_name="property_amenity",
+    sync_property_amenity_table(
+        df_amenity=df_amenity,
         engine=engine,
-        conflict_cols=["property_id", "amenity_name", "raw_value"]
+        property_ids=current_property_ids,
     )
