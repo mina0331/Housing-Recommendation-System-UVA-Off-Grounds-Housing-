@@ -699,6 +699,17 @@ def _feedback_summary(feedback: dict[str, list[int]]) -> dict[str, int]:
     return {reaction: len(values) for reaction, values in feedback.items()}
 
 
+def _reacted_listing_ids(feedback: dict[str, list[int]]) -> set[int]:
+    reacted_ids: set[int] = set()
+    for listing_ids in feedback.values():
+        for listing_id in listing_ids:
+            try:
+                reacted_ids.add(int(listing_id))
+            except (TypeError, ValueError):
+                continue
+    return reacted_ids
+
+
 def _update_feedback(state: dict, listing_id_value: str | None, reaction: str | None) -> None:
     if reaction not in {"love", "like", "hate"}:
         return
@@ -715,20 +726,49 @@ def _update_feedback(state: dict, listing_id_value: str | None, reaction: str | 
     feedback[reaction].append(listing_id)
 
 
-def _run_recommendations(state: dict) -> tuple[list[dict], int, list[dict], str | None]:
+def _select_results_for_display(
+    ranked: pd.DataFrame,
+    feedback: dict[str, list[int]],
+    requested_limit: int,
+) -> tuple[pd.DataFrame, str | None]:
+    if ranked.empty:
+        return ranked, None
+
+    reacted_ids = _reacted_listing_ids(feedback)
+    if not reacted_ids or "listing_id" not in ranked.columns:
+        return ranked.head(requested_limit).reset_index(drop=True), None
+
+    unseen_ranked = ranked.loc[~ranked["listing_id"].isin(reacted_ids)].copy()
+    if not unseen_ranked.empty:
+        return unseen_ranked.head(requested_limit).reset_index(drop=True), None
+
+    return (
+        ranked.head(1).reset_index(drop=True),
+        "You have already reacted to the current recommendations. Showing the best remaining match.",
+    )
+
+
+def _run_recommendations(state: dict) -> tuple[list[dict], int, list[dict], str | None, str | None]:
     payload = state["payload"]
     feedback = state.get("feedback", _empty_feedback())
     recommendation_request = RecommendationRequest.from_dict(payload)
     requested_limit = recommendation_request.limit
-    recommendation_request.limit = max(requested_limit * 6, requested_limit, 30)
+    reaction_count = len(_reacted_listing_ids(feedback))
+    recommendation_request.limit = max(
+        requested_limit + reaction_count + 5,
+        requested_limit * 6,
+        requested_limit,
+        30,
+    )
     source = _load_recommendation_source()
 
     ranked = rank_listings(recommendation_request, df=source, feedback=feedback)
-    ranked = _dedupe_results(ranked).head(requested_limit).reset_index(drop=True)
+    ranked = _dedupe_results(ranked).reset_index(drop=True)
+    display_ranked, results_note = _select_results_for_display(ranked, feedback, requested_limit)
     suggestions = []
-    if ranked.empty:
+    if display_ranked.empty:
         suggestions = _relaxation_candidates(source, recommendation_request)
-    return _serialize_results(ranked, feedback), requested_limit, suggestions, None
+    return _serialize_results(display_ranked, feedback), requested_limit, suggestions, None, results_note
 
 
 @app.route("/")
@@ -804,12 +844,13 @@ def results():
         return redirect(url_for("home"))
 
     try:
-        results_data, requested_limit, suggestions, error_message = _run_recommendations(state)
+        results_data, requested_limit, suggestions, error_message, results_note = _run_recommendations(state)
     except Exception as exc:
         results_data = []
         requested_limit = _as_int(state["form_values"].get("limit"), 10) or 10
         suggestions = []
         error_message = str(exc)
+        results_note = None
 
     return render_template(
         "results.html",
@@ -820,6 +861,7 @@ def results():
         feedback_summary=_feedback_summary(state.get("feedback", _empty_feedback())),
         suggestions=suggestions,
         error_message=error_message,
+        results_note=results_note,
     )
 
 

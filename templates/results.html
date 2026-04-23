@@ -14,6 +14,9 @@
             <p class="hero-copy">
                 React to any listing below. A hated one disappears, and loved places pull in similar options.
             </p>
+            {% if results_note %}
+            <p class="feedback-note">{{ results_note }}</p>
+            {% endif %}
             <div class="hero-badges">
                 <span>{{ feedback_summary.love }} loved</span>
                 <span>{{ feedback_summary.like }} liked</span>
