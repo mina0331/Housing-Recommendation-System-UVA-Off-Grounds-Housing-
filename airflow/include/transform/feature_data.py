@@ -1,4 +1,5 @@
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
+
 from include.load.migrate_to_db import get_engine
 
 
@@ -7,11 +8,38 @@ def create_listing_features_table(engine):
     DROP TABLE IF EXISTS public.listing_features;
 
     CREATE TABLE public.listing_features AS
-    WITH amenity_agg AS (
+    WITH listing_base AS (
+        SELECT
+            l.listing_id,
+            l.property_id,
+            l.address,
+            CASE WHEN l.bedrooms::text = 'NaN' THEN NULL ELSE l.bedrooms END AS bedrooms,
+            CASE WHEN l.bathrooms::text = 'NaN' THEN NULL ELSE l.bathrooms END AS bathrooms,
+            CASE WHEN l.price::text = 'NaN' THEN NULL ELSE l.price END AS price,
+            CASE WHEN l.sqft::text = 'NaN' THEN NULL ELSE l.sqft END AS sqft,
+            l.availability,
+            CASE WHEN l.max_occupants::text = 'NaN' THEN NULL ELSE l.max_occupants END AS max_occupants,
+            NULLIF(BTRIM(l.availability), '') AS availability_text_raw,
+            LOWER(COALESCE(BTRIM(l.availability), '')) AS availability_text,
+            CASE
+                WHEN l.availability IS NULL OR BTRIM(l.availability) = '' THEN NULL
+                WHEN LOWER(BTRIM(l.availability)) IN (
+                    'available now',
+                    'available immediately',
+                    'immediately',
+                    'now'
+                ) THEN CURRENT_DATE
+                WHEN BTRIM(l.availability) ~ '^\\d{4}-\\d{2}-\\d{2}' THEN LEFT(BTRIM(l.availability), 10)::date
+                WHEN BTRIM(l.availability) ~ '^\\d{1,2}/\\d{1,2}/\\d{4}$' THEN TO_DATE(BTRIM(l.availability), 'MM/DD/YYYY')
+                WHEN BTRIM(l.availability) ~ '^\\d{1,2}/\\d{1,2}/\\d{2}$' THEN TO_DATE(BTRIM(l.availability), 'MM/DD/YY')
+                ELSE NULL
+            END AS availability_date
+        FROM public.listing l
+    ),
+    amenity_agg AS (
         SELECT
             pa.property_id,
             COUNT(DISTINCT pa.amenity_name) AS amenity_count,
-
             MAX(CASE WHEN pa.amenity_name = 'pool' THEN 1 ELSE 0 END) AS has_pool,
             MAX(CASE WHEN pa.amenity_name = 'gym' THEN 1 ELSE 0 END) AS has_gym,
             MAX(CASE WHEN pa.amenity_name = 'laundry_in_unit' THEN 1 ELSE 0 END) AS has_laundry_in_unit,
@@ -38,126 +66,272 @@ def create_listing_features_table(engine):
         FROM public.property_amenity pa
         GROUP BY pa.property_id
     ),
+    policy_base AS (
+        SELECT
+            p.property_id,
+            LOWER(COALESCE(p.label, '')) AS label_text,
+            LOWER(COALESCE(p.category, '')) AS category_text,
+            LOWER(COALESCE(p.frequency, '')) AS frequency_text,
+            CASE WHEN p.amount::text = 'NaN' THEN NULL ELSE p.amount END AS amount,
+            COALESCE(p.is_included, FALSE) AS is_included,
+            COALESCE(p.is_varies, FALSE) AS is_varies,
+            COALESCE(p.is_usage_based, FALSE) AS is_usage_based
+        FROM public.policy p
+    ),
     policy_agg AS (
         SELECT
             p.property_id,
-
             SUM(
                 CASE
-                    WHEN LOWER(COALESCE(p.frequency, '')) = 'monthly'
+                    WHEN p.frequency_text = 'monthly'
                          AND p.amount IS NOT NULL
+                         AND NOT (
+                             p.category_text = 'parking'
+                             OR p.category_text LIKE '%parking%'
+                             OR p.category_text = 'pet_fees'
+                             OR p.label_text LIKE '%pet%'
+                             OR p.category_text IN ('personalized_addons', 'storage', 'other_storage_fees', 'situational')
+                         )
                     THEN p.amount
                     ELSE 0
                 END
-            ) AS total_known_monthly_fees,
-
+            ) AS mandatory_monthly_fees,
             SUM(
                 CASE
-                    WHEN LOWER(COALESCE(p.frequency, '')) IN  ('one_time', 'occurrence', 'lease')
+                    WHEN p.frequency_text IN ('one_time', 'occurrence', 'lease')
                          AND p.amount IS NOT NULL
+                         AND NOT (
+                             p.label_text LIKE '%deposit%'
+                             OR (
+                                 p.label_text LIKE '%application%'
+                                 AND p.label_text LIKE '%fee%'
+                             )
+                             OR p.category_text = 'pet_fees'
+                             OR p.label_text LIKE '%pet%'
+                             OR p.category_text = 'situational'
+                         )
                     THEN p.amount
                     ELSE 0
                 END
-            ) AS total_known_one_time_fees,
-
+            ) AS mandatory_one_time_fees,
+            SUM(
+                CASE
+                    WHEN p.frequency_text = 'monthly'
+                         AND p.amount IS NOT NULL
+                         AND p.category_text = 'utilities'
+                    THEN p.amount
+                    ELSE 0
+                END
+            ) AS utility_fee_monthly,
+            SUM(
+                CASE
+                    WHEN p.frequency_text = 'monthly'
+                         AND p.amount IS NOT NULL
+                         AND p.category_text IN ('personalized_addons', 'storage', 'other_storage_fees')
+                    THEN p.amount
+                    ELSE 0
+                END
+            ) AS optional_addon_monthly,
             MAX(
                 CASE
-                    WHEN LOWER(COALESCE(p.label, '')) LIKE '%deposit%'
+                    WHEN p.label_text LIKE '%deposit%'
                          AND p.amount IS NOT NULL
                     THEN p.amount
                     ELSE NULL
                 END
-            ) AS deposit_amount,
-
+            ) AS security_deposit,
             MAX(
                 CASE
-                    WHEN LOWER(COALESCE(p.label, '')) LIKE '%application%'
-                         AND LOWER(COALESCE(p.label, '')) LIKE '%fee%'
+                    WHEN p.label_text LIKE '%application%'
+                         AND p.label_text LIKE '%fee%'
                          AND p.amount IS NOT NULL
                     THEN p.amount
                     ELSE NULL
                 END
             ) AS application_fee,
-
             MAX(
                 CASE
-                    WHEN LOWER(COALESCE(p.label, '')) LIKE '%pet%'
-                         AND LOWER(COALESCE(p.label, '')) LIKE '%fee%'
-                         AND p.amount IS NOT NULL
+                    WHEN (
+                        p.category_text = 'pet_fees'
+                        OR p.label_text LIKE '%pet%'
+                    )
+                    AND p.label_text LIKE '%fee%'
+                    AND p.amount IS NOT NULL
                     THEN p.amount
                     ELSE NULL
                 END
-            ) AS pet_fee_amount,
-
+            ) AS pet_fee_one_time,
             MAX(
                 CASE
-                    WHEN LOWER(COALESCE(p.label, '')) LIKE '%pet%'
-                         AND LOWER(COALESCE(p.label, '')) LIKE '%rent%'
-                         AND p.amount IS NOT NULL
+                    WHEN (
+                        p.category_text = 'pet_fees'
+                        OR p.label_text LIKE '%pet%'
+                    )
+                    AND p.label_text LIKE '%rent%'
+                    AND p.amount IS NOT NULL
                     THEN p.amount
                     ELSE NULL
                 END
-            ) AS pet_rent_amount,
-
-            SUM(CASE WHEN COALESCE(p.is_included, FALSE) THEN 1 ELSE 0 END) AS included_policy_count,
-            MAX(CASE WHEN COALESCE(p.is_varies, FALSE) THEN 1 ELSE 0 END) AS has_variable_fees,
-            MAX(CASE WHEN COALESCE(p.is_usage_based, FALSE) THEN 1 ELSE 0 END) AS has_usage_based_fees
-        FROM public.policy p
+            ) AS pet_rent_monthly,
+            MAX(
+                CASE
+                    WHEN p.frequency_text = 'monthly'
+                         AND p.amount IS NOT NULL
+                         AND (
+                             p.category_text = 'parking'
+                             OR p.category_text LIKE '%parking%'
+                             OR p.label_text LIKE '%parking%'
+                         )
+                    THEN p.amount
+                    ELSE NULL
+                END
+            ) AS parking_fee_monthly,
+            MAX(
+                CASE
+                    WHEN p.category_text IN ('dogs', 'cats', 'other_pets')
+                         OR p.label_text LIKE '%pets allowed%'
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS pets_allowed,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'cats'
+                         OR p.label_text LIKE '%cats allowed%'
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS cats_allowed,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'dogs'
+                         OR p.label_text LIKE '%dogs allowed%'
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS dogs_allowed,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'utilities'
+                         AND (
+                             p.label_text LIKE '%internet%'
+                             OR p.label_text LIKE '%wifi%'
+                         )
+                         AND p.is_included
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS internet_included,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'utilities'
+                         AND p.label_text LIKE '%trash%'
+                         AND p.is_included
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS trash_included,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'utilities'
+                         AND p.label_text LIKE '%water%'
+                         AND p.is_included
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS water_included,
+            MAX(
+                CASE
+                    WHEN p.category_text = 'utilities'
+                         AND p.label_text LIKE '%electric%'
+                         AND p.is_usage_based
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS electric_usage_based,
+            SUM(CASE WHEN p.is_included THEN 1 ELSE 0 END) AS included_policy_count,
+            MAX(CASE WHEN p.is_varies THEN 1 ELSE 0 END) AS has_variable_fees,
+            MAX(CASE WHEN p.is_usage_based THEN 1 ELSE 0 END) AS has_usage_based_fees
+        FROM policy_base p
         GROUP BY p.property_id
     )
     SELECT
-        l.listing_id,
-        l.property_id,
-
+        lb.listing_id,
+        lb.property_id,
         pr.property_name,
         pr.housing_type,
         pr.distance,
         pr.link,
-        l.address,
-        l.bedrooms,
-        l.bathrooms,
-        l.price,
-        l.sqft,
-        l.availability,
-        l.max_occupants,
-
+        lb.address,
+        lb.bedrooms,
+        lb.bathrooms,
+        lb.price,
+        lb.sqft,
+        lb.availability,
+        lb.max_occupants,
+        lb.availability_date,
         CASE
-            WHEN l.price IS NOT NULL AND l.sqft IS NOT NULL AND l.sqft > 0
-            THEN l.price / l.sqft
+            WHEN lb.price IS NOT NULL AND lb.sqft IS NOT NULL AND lb.sqft > 0
+            THEN lb.price / lb.sqft
             ELSE NULL
         END AS price_per_sqft,
-
         CASE
-            WHEN l.bedrooms IS NOT NULL AND l.bedrooms > 0 AND l.bathrooms IS NOT NULL
-            THEN l.bathrooms / l.bedrooms
+            WHEN lb.price IS NOT NULL AND lb.bedrooms IS NOT NULL AND lb.bedrooms > 0
+            THEN lb.price / lb.bedrooms
+            ELSE NULL
+        END AS price_per_bedroom,
+        CASE
+            WHEN lb.bedrooms IS NOT NULL AND lb.bedrooms > 0 AND lb.bathrooms IS NOT NULL
+            THEN lb.bathrooms / lb.bedrooms
             ELSE NULL
         END AS bath_bed_ratio,
-
         CASE
-            WHEN l.sqft IS NOT NULL AND l.max_occupants IS NOT NULL AND l.max_occupants > 0
-            THEN l.sqft / l.max_occupants
+            WHEN lb.sqft IS NOT NULL AND lb.max_occupants IS NOT NULL AND lb.max_occupants > 0
+            THEN lb.sqft / lb.max_occupants
             ELSE NULL
         END AS sqft_per_occupant,
-
         CASE
-            WHEN l.bedrooms IS NOT NULL AND l.max_occupants IS NOT NULL AND l.max_occupants > 0
-            THEN l.bedrooms / l.max_occupants
+            WHEN lb.bedrooms IS NOT NULL AND lb.max_occupants IS NOT NULL AND lb.max_occupants > 0
+            THEN lb.bedrooms / lb.max_occupants
             ELSE NULL
         END AS bedrooms_per_occupant,
-
         CASE
-          WHEN l.availability IS NULL THEN NULL
-          WHEN NULLIF(l.availability, '')::date <= CURRENT_DATE THEN TRUE
-          ELSE FALSE
+            WHEN lb.availability_text IN (
+                'available now',
+                'available immediately',
+                'immediately',
+                'now'
+            ) THEN TRUE
+            WHEN lb.availability_date IS NULL THEN NULL
+            WHEN lb.availability_date <= CURRENT_DATE THEN TRUE
+            ELSE FALSE
         END AS is_available_now,
-        
         CASE
-          WHEN l.availability IS NULL THEN NULL
-          ELSE (NULLIF(l.availability, '')::date - CURRENT_DATE)
+            WHEN lb.availability_text IN (
+                'available now',
+                'available immediately',
+                'immediately',
+                'now'
+            ) THEN 0
+            WHEN lb.availability_date IS NULL THEN NULL
+            ELSE (lb.availability_date - CURRENT_DATE)
         END AS days_until_available,
-
-        LENGTH(COALESCE(pr.description, '')) AS description_length,
-
+        CASE
+            WHEN lb.availability_date IS NOT NULL THEN 1
+            ELSE 0
+        END AS has_availability_date,
+        CASE
+            WHEN lb.availability_text IN (
+                'contact property',
+                'call for availability',
+                'contact for availability'
+            ) THEN 1
+            ELSE 0
+        END AS availability_requires_contact,
+        CASE
+            WHEN lb.availability_text IN ('not available', 'unavailable') THEN 1
+            ELSE 0
+        END AS availability_not_available,
         COALESCE(a.amenity_count, 0) AS amenity_count,
         COALESCE(a.has_pool, 0) AS has_pool,
         COALESCE(a.has_gym, 0) AS has_gym,
@@ -182,32 +356,60 @@ def create_listing_features_table(engine):
         COALESCE(a.has_sports_recreation, 0) AS has_sports_recreation,
         COALESCE(a.has_utilities_included, 0) AS has_utilities_included,
         COALESCE(a.has_management_services, 0) AS has_management_services,
-
-        COALESCE(pol.total_known_monthly_fees, 0) AS total_known_monthly_fees,
-        COALESCE(pol.total_known_one_time_fees, 0) AS total_known_one_time_fees,
-        pol.deposit_amount,
+        CASE
+            WHEN COALESCE(a.has_laundry_in_unit, 0) = 1
+                 OR COALESCE(a.has_laundry_shared, 0) = 1
+            THEN 1
+            ELSE 0
+        END AS has_any_laundry,
+        COALESCE(pol.mandatory_monthly_fees, 0) AS mandatory_monthly_fees,
+        COALESCE(pol.utility_fee_monthly, 0) AS utility_fee_monthly,
+        COALESCE(pol.parking_fee_monthly, 0) AS parking_fee_monthly,
+        COALESCE(pol.pet_rent_monthly, 0) AS pet_rent_monthly,
+        COALESCE(pol.optional_addon_monthly, 0) AS optional_addon_monthly,
+        COALESCE(pol.mandatory_one_time_fees, 0) AS mandatory_one_time_fees,
+        pol.security_deposit,
         pol.application_fee,
-        pol.pet_fee_amount,
-        pol.pet_rent_amount,
+        pol.pet_fee_one_time,
+        COALESCE(pol.pets_allowed, 0) AS pets_allowed,
+        COALESCE(pol.cats_allowed, 0) AS cats_allowed,
+        COALESCE(pol.dogs_allowed, 0) AS dogs_allowed,
+        COALESCE(pol.internet_included, 0) AS internet_included,
+        COALESCE(pol.trash_included, 0) AS trash_included,
+        COALESCE(pol.water_included, 0) AS water_included,
+        COALESCE(pol.electric_usage_based, 0) AS electric_usage_based,
         COALESCE(pol.included_policy_count, 0) AS included_policy_count,
         COALESCE(pol.has_variable_fees, 0) AS has_variable_fees,
         COALESCE(pol.has_usage_based_fees, 0) AS has_usage_based_fees,
-
-        (l.price IS NULL) AS missing_price,
-        (l.sqft IS NULL) AS missing_sqft,
-        (l.bedrooms IS NULL) AS missing_bedrooms,
-        (l.bathrooms IS NULL) AS missing_bathrooms,
-        (l.availability IS NULL) AS missing_availability,
-
+        CASE
+            WHEN lb.price IS NOT NULL
+            THEN lb.price + COALESCE(pol.mandatory_monthly_fees, 0)
+            ELSE NULL
+        END AS total_monthly_cost,
+        COALESCE(pol.security_deposit, 0)
+        + COALESCE(pol.application_fee, 0)
+        + COALESCE(pol.mandatory_one_time_fees, 0) AS move_in_cost,
+        COALESCE(a.has_pet_friendly, 0)
+        + COALESCE(pol.pets_allowed, 0)
+        + COALESCE(pol.cats_allowed, 0)
+        + COALESCE(pol.dogs_allowed, 0) AS pet_friendliness_score,
+        COALESCE(pol.internet_included, 0)
+        + COALESCE(pol.trash_included, 0)
+        + COALESCE(pol.water_included, 0)
+        - COALESCE(pol.electric_usage_based, 0) AS utility_convenience_score,
+        (lb.price IS NULL) AS missing_price,
+        (lb.sqft IS NULL) AS missing_sqft,
+        (lb.bedrooms IS NULL) AS missing_bedrooms,
+        (lb.bathrooms IS NULL) AS missing_bathrooms,
+        (lb.availability IS NULL) AS missing_availability,
         CURRENT_TIMESTAMP AS feature_generated_at
-
-    FROM public.listing l
+    FROM listing_base lb
     JOIN public.property pr
-      ON l.property_id = pr.property_id
+      ON lb.property_id = pr.property_id
     LEFT JOIN amenity_agg a
-      ON l.property_id = a.property_id
+      ON lb.property_id = a.property_id
     LEFT JOIN policy_agg pol
-      ON l.property_id = pol.property_id;
+      ON lb.property_id = pol.property_id;
     """
 
     with engine.begin() as conn:
@@ -226,6 +428,7 @@ def main():
     engine = get_engine()
     create_listing_features_table(engine)
     print("listing_features created successfully")
+
 
 if __name__ == "__main__":
     main()

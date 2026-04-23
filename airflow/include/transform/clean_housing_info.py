@@ -4,6 +4,8 @@ import numpy as np
 from ast import literal_eval
 import re
 
+COUNT_PATTERN = r"(\d+(?:\.\d+)?)"
+
 AMENITY_PATTERNS = {
     "pool": r"\b(pool|swimming pool|resort[-\s]?style pool|salt water pool|luxe resort[-\s]?style pool|kiddie pool|private pool|3 tier pool|pool house|pool with cabanas|sundeck)\b",
 
@@ -100,28 +102,31 @@ def load_housing_info(df):
     df_listing = df_listing.reset_index(drop=True)
 
     df_property = df.drop_duplicates(subset="link", keep="first").reset_index(drop=True)
-    df_property =df_property[["property_name", "housing_type", "distance", "link"]].copy()
+    df_property = df_property[["property_name", "housing_type", "distance", "link"]].copy()
 
 
 
     #normalizing all policies/ services
     df = extract_policies(df)
-    df_property["description"] = df["summary.comments_clean"]
+    descriptions = (
+        df[["link", "summary.comments_clean"]]
+        .dropna(subset=["link"])
+        .groupby("link", as_index=False)["summary.comments_clean"]
+        .agg(first_non_empty)
+        .rename(columns={"summary.comments_clean": "description"})
+    )
+    df_property = df_property.merge(descriptions, on="link", how="left")
 
     df_policies = df[[
         "link", "label", "category", "amount", "frequency",
         "value_type", "is_varies", "is_included", "is_usage_based", "is_free"
     ]].copy()
 
-
-
-
-    df["amenities_clean"] = df["amenities"].apply(map_amenity)
-    df = df.explode("amenities_clean").reset_index(drop=True)
-    df = df[df["amenities_clean"].notna()]
-    df = df.rename(columns={"amenities_clean": "amenity_name"})
-    df = df.rename(columns={"amenities": "raw_value"})
-    df_amenities = df[["link", "amenity_name", "raw_value"]].copy()
+    df_amenities = df[["link", "amenities"]].copy()
+    df_amenities = df_amenities.rename(columns={"amenities": "raw_value"})
+    df_amenities["amenity_name"] = df_amenities["raw_value"].apply(map_amenity)
+    df_amenities = df_amenities.explode("amenity_name").reset_index(drop=True)
+    df_amenities = df_amenities[df_amenities["amenity_name"].notna()]
     df_amenities = df_amenities.drop_duplicates(subset=["link", "amenity_name", "raw_value"], keep="first").reset_index(drop=True)
 
     return {
@@ -165,6 +170,33 @@ def empty_housing_frames():
         ),
         "amenities": pd.DataFrame(columns=["link", "amenity_name", "raw_value"]),
     }
+
+
+def first_non_empty(values):
+    for value in values:
+        if pd.notna(value) and str(value).strip():
+            return value
+    return None
+
+
+def extract_count(series: pd.Series, *, allow_studio: bool = False) -> pd.Series:
+    values = series.astype("string")
+    counts = pd.to_numeric(
+        values.str.extract(COUNT_PATTERN, expand=False),
+        errors="coerce",
+    )
+    if allow_studio:
+        is_studio = values.str.contains(r"\bstudio\b", case=False, na=False)
+        counts = counts.mask(is_studio, 0.0)
+    return counts
+
+
+def normalize_bool_series(series: pd.Series, truthy=None, falsy=None) -> pd.Series:
+    truthy = {"true", "yes", "y", "1"} if truthy is None else set(truthy)
+    falsy = {"false", "no", "n", "0"} if falsy is None else set(falsy)
+    normalized = series.astype("string").str.strip().str.lower()
+    mapped = normalized.map({value: True for value in truthy} | {value: False for value in falsy})
+    return mapped.astype("boolean")
 
 
 def clean_df(df):
@@ -211,11 +243,17 @@ def clean_df(df):
 
     #clean bedrooms and bathrooms
     if "bedrooms" in df.columns:
-        df["bedrooms"] = df["bedrooms"].str.extract(r"(\d)+").astype(float)
+        df["bedrooms"] = extract_count(df["bedrooms"], allow_studio=True)
     if "bathrooms" in df.columns:
-        df["bathrooms"] = df["bathrooms"].str.extract(r"(\d)+").astype(float)
+        df["bathrooms"] = extract_count(df["bathrooms"])
     if "price" in df.columns:
-        df["price"] = df["price"].str.extract(r"\$([\d,]+)", expand=False).str.replace(",", "", regex=False).astype(float)
+        df["price"] = (
+            df["price"]
+            .astype("string")
+            .str.extract(r"\$([\d,]+)", expand=False)
+            .str.replace(",", "", regex=False)
+            .astype(float)
+        )
 
 
     # 5. remove duplicate rows
@@ -274,29 +312,39 @@ def extract_housing_type(df):
     return df
 
 def extract_policies(df):
-    df["is_free"] = df["is_free"].replace({
-        "free": True,
-        "False": False,
-        True: True,
-        False: False
-    })
-
     #normalize text columns
-    df["category"] = df["category"].str.lower()
-    df["frequency"] = df["frequency"].str.lower()
+    df["category"] = df["category"].astype("string").str.lower()
+    df["frequency"] = df["frequency"].astype("string").str.lower()
 
     df["summary.comments_clean"] = (
         df["summary.comments"]
+        .astype("string")
         .str.replace(r"\s+", " ", regex=True)
         .str.replace(r"\.$", "", regex=True)
     )
     # numeric amount
     df["amount"] = pd.to_numeric(df["amount"], errors="coerce")
+
+    df["is_varies"] = normalize_bool_series(df["is_varies"])
+    df["is_included"] = normalize_bool_series(df["is_included"], truthy={"true", "yes", "y", "1", "included"})
+    df["is_usage_based"] = normalize_bool_series(df["is_usage_based"])
+    df["is_free"] = normalize_bool_series(df["is_free"], truthy={"true", "yes", "y", "1", "free"})
+
+    raw_value = df["raw_value"].astype("string").str.lower()
+    label = df["label"].astype("string").str.lower()
+    explicit_free = (
+        raw_value.str.contains(r"\bfree\b", na=False)
+        | raw_value.str.contains(r"\bincluded\b", na=False)
+        | label.str.contains(r"\bno fees\b", na=False)
+    )
+    df["is_free"] = df["is_free"].fillna(False) | explicit_free | df["is_included"].fillna(False)
+    df.loc[df["amount"].fillna(0).gt(0), "is_free"] = False
+
     # helpful fee status
     df["value_type"] = np.select(
         [
-            df["is_included"] == True,
-            df["is_varies"] == True,
+            df["is_included"].fillna(False),
+            df["is_varies"].fillna(False),
             df["amount"].notna()
         ],
         [
