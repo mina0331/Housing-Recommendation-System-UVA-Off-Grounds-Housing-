@@ -60,6 +60,9 @@ Supported variables:
 - `POSTGRES_HOST`
 - `POSTGRES_PORT`
 - `POSTGRES_DB`
+- `OPENAI_API_KEY`
+- `OLLAMA_MODEL`
+- `OLLAMA_BASE_URL`
 
 If `DATABASE_URL` is not set, the app builds the connection string from the `POSTGRES_*` variables.
 
@@ -104,6 +107,43 @@ http://127.0.0.1:5000/health/db
 ```
 
 If the connection is working, the route returns a JSON response with `status: ok`.
+
+## Local LLM Setup With Ollama
+
+The chat-style LLM helpers in `airflow/llm` can run in three modes:
+
+- OpenAI API if `OPENAI_API_KEY` is set
+- Ollama if `OLLAMA_MODEL` is set
+- heuristic fallback if neither is available
+
+### Install Ollama on macOS
+
+```bash
+brew install --cask ollama
+```
+
+If you do not use Homebrew, install it from [ollama.com/download](https://ollama.com/download).
+
+### Start Ollama
+
+```bash
+ollama serve
+```
+
+### Pull a local model
+
+```bash
+ollama pull llama3.1:8b
+```
+
+### Configure the app to use Ollama
+
+```bash
+export OLLAMA_MODEL=llama3.1:8b
+export OLLAMA_BASE_URL=http://localhost:11434
+```
+
+If `OPENAI_API_KEY` is not set and `OLLAMA_MODEL` is set, the app will use Ollama automatically.
 
 ## App Routes
 

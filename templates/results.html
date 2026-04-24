@@ -10,7 +10,7 @@
     <main class="page-shell results-shell">
         <section class="hero-panel compact-hero">
             <p class="eyebrow">Your Matches</p>
-            <h1>{{ result_count }} listing{{ "" if result_count == 1 else "s" }} fit your search.</h1>
+            <h1>Showing {{ result_count }} of {{ total_match_count }} matching listing{{ "" if total_match_count == 1 else "s" }}.</h1>
             <p class="hero-copy">
                 React to any listing below. A hated one disappears, and loved places pull in similar options.
             </p>

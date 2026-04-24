@@ -34,7 +34,8 @@ a {
 
 button,
 input,
-select {
+select,
+textarea {
     font: inherit;
 }
 
@@ -414,6 +415,7 @@ h3 {
 input[type="number"],
 input[type="date"],
 input[type="search"],
+textarea,
 select {
     width: 100%;
     border: 1px solid rgba(24, 33, 38, 0.18);
@@ -551,6 +553,54 @@ select:focus {
     flex-wrap: wrap;
     gap: 12px;
     padding-top: 10px;
+}
+
+.chat-panel {
+    margin-top: 28px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+    display: grid;
+    gap: 16px;
+}
+
+.chat-history {
+    display: grid;
+    gap: 12px;
+    max-height: 420px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.chat-message {
+    display: grid;
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: var(--radius-lg);
+    border: 1px solid rgba(24, 33, 38, 0.08);
+}
+
+.chat-message p {
+    margin: 0;
+    line-height: 1.6;
+}
+
+.chat-message--assistant {
+    background: rgba(255, 255, 255, 0.54);
+}
+
+.chat-message--user {
+    background: rgba(15, 118, 110, 0.10);
+}
+
+.chat-form {
+    display: grid;
+    gap: 14px;
+}
+
+.chat-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
 }
 
 .primary-button,

@@ -156,9 +156,93 @@ SIMILARITY_BOOLEAN_WEIGHTS = {
 }
 
 
-def load_listing_features(engine=None) -> pd.DataFrame:
+def _build_listing_features_query(hard=None, columns: list[str] | None = None) -> tuple[str, dict]:
+    select_clause = ", ".join(columns) if columns else "*"
+    sql = f"SELECT {select_clause} FROM {FEATURE_TABLE}"
+    params: dict = {}
+    conditions: list[str] = []
+
+    if hard is None:
+        return sql, params
+
+    if hard.min_bedrooms is not None:
+        conditions.append("bedrooms >= :min_bedrooms")
+        params["min_bedrooms"] = hard.min_bedrooms
+
+    if hard.party_size is not None:
+        conditions.append("max_occupants >= :party_size")
+        params["party_size"] = hard.party_size
+
+    if hard.max_total_monthly_cost is not None:
+        conditions.append("COALESCE(total_monthly_cost, price) <= :max_total_monthly_cost")
+        params["max_total_monthly_cost"] = hard.max_total_monthly_cost
+
+    if hard.max_move_in_cost is not None:
+        conditions.append("move_in_cost <= :max_move_in_cost")
+        params["max_move_in_cost"] = hard.max_move_in_cost
+
+    if hard.max_distance is not None:
+        conditions.append("distance <= :max_distance")
+        params["max_distance"] = hard.max_distance
+
+    if hard.available_by is not None:
+        conditions.append(
+            "(is_available_now IS TRUE OR (availability_date IS NOT NULL AND availability_date <= :available_by))"
+        )
+        params["available_by"] = hard.available_by
+
+    if hard.require_parking:
+        conditions.append("has_parking IS TRUE")
+
+    if hard.require_free_parking:
+        conditions.append("has_free_parking IS TRUE")
+
+    if hard.require_garage_parking:
+        conditions.append("has_garage_parking IS TRUE")
+
+    if hard.require_street_parking:
+        conditions.append("has_street_parking IS TRUE")
+
+    if hard.require_reserved_parking:
+        conditions.append("has_reserved_parking IS TRUE")
+
+    if hard.require_covered_parking:
+        conditions.append("has_covered_parking IS TRUE")
+
+    if hard.require_surface_lot_parking:
+        conditions.append("has_surface_lot_parking IS TRUE")
+
+    if hard.require_laundry:
+        conditions.append("has_any_laundry IS TRUE")
+
+    if hard.require_furnished:
+        conditions.append("has_furnished IS TRUE")
+
+    if hard.require_pets_allowed:
+        conditions.append("(pets_allowed IS TRUE OR cats_allowed IS TRUE OR dogs_allowed IS TRUE)")
+
+    if hard.require_cats_allowed:
+        conditions.append("cats_allowed IS TRUE")
+
+    if hard.require_dogs_allowed:
+        conditions.append("dogs_allowed IS TRUE")
+
+    if hard.exclude_contact_only:
+        conditions.append("availability_requires_contact IS NOT TRUE")
+
+    if hard.exclude_unavailable:
+        conditions.append("availability_not_available IS NOT TRUE")
+
+    if conditions:
+        sql = f"{sql} WHERE " + " AND ".join(conditions)
+
+    return sql, params
+
+
+def load_listing_features(*, hard=None, engine=None, columns: list[str] | None = None) -> pd.DataFrame:
     engine = engine or get_engine()
-    df = pd.read_sql(text(f"SELECT * FROM {FEATURE_TABLE}"), engine)
+    sql, params = _build_listing_features_query(hard=hard, columns=columns)
+    df = pd.read_sql(text(sql), engine, params=params)
     return prepare_listing_features(df)
 
 

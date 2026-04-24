@@ -1,7 +1,7 @@
 import os
 import sys
 from datetime import date
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pandas as pd
@@ -15,14 +15,17 @@ AIRFLOW_ROOT = Path(__file__).resolve().parent / "airflow"
 if str(AIRFLOW_ROOT) not in sys.path:
     sys.path.append(str(AIRFLOW_ROOT))
 
-from include.recommendation.preference import RecommendationRequest
-from include.recommendation.features import effective_total_monthly_cost, load_listing_features
-from include.recommendation.ranker import apply_hard_constraints, rank_listings
+from recommendation.preference import RecommendationRequest
+from recommendation.features import effective_total_monthly_cost, load_listing_features
+from recommendation.ranker import apply_hard_constraints, rank_listings
+from llm import ChatState, handle_chat_message, llm_prefs_to_recommendation_request
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "housing-rec-dev")
 
 STATE_SESSION_KEY = "recommendation_state"
+CHAT_STATE_SESSION_KEY = "chat_state"
+CHAT_HISTORY_SESSION_KEY = "chat_history"
 
 PRIORITY_FIELDS = [
     {"key": "cost", "label": "Monthly cost"},
@@ -150,6 +153,15 @@ def _empty_feedback() -> dict[str, list[int]]:
     return {"love": [], "like": [], "hate": []}
 
 
+def _empty_chat_history() -> list[dict]:
+    return [
+        {
+            "role": "assistant",
+            "content": "Tell me what you want in plain English, and I can turn it into a housing search.",
+        }
+    ]
+
+
 def _priority_options(fields: list[dict[str, str]]) -> list[int]:
     return list(range(1, len(fields) + 1))
 
@@ -164,6 +176,37 @@ def _build_form_values(form=None) -> dict:
             values[key] = _checkbox_value(form, key)
         else:
             values[key] = form.get(key, default_value)
+    return values
+
+
+def _build_form_values_from_llm_prefs(prefs) -> dict:
+    values = DEFAULT_FORM_VALUES.copy()
+
+    if prefs.limit:
+        values["limit"] = str(prefs.limit)
+    if prefs.min_bedrooms is not None:
+        values["min_bedrooms"] = str(prefs.min_bedrooms)
+    if prefs.party_size is not None:
+        values["party_size"] = str(prefs.party_size)
+    if prefs.max_budget is not None:
+        values["monthly_budget"] = str(int(prefs.max_budget) if float(prefs.max_budget).is_integer() else prefs.max_budget)
+        values["monthly_budget_must"] = True
+    elif prefs.target_budget is not None:
+        values["monthly_budget"] = str(int(prefs.target_budget) if float(prefs.target_budget).is_integer() else prefs.target_budget)
+    if prefs.move_in_budget is not None:
+        values["move_in_budget"] = str(int(prefs.move_in_budget) if float(prefs.move_in_budget).is_integer() else prefs.move_in_budget)
+        values["move_in_budget_must"] = True
+    if prefs.max_distance is not None:
+        values["distance"] = str(prefs.max_distance)
+        values["distance_must"] = True
+
+    values["need_parking"] = prefs.require_parking
+    values["need_laundry"] = prefs.require_laundry
+    values["need_furnished"] = prefs.require_furnished
+    values["need_pets"] = prefs.require_pets_allowed
+    values["need_cats"] = prefs.require_cats_allowed
+    values["need_dogs"] = prefs.require_dogs_allowed
+
     return values
 
 
@@ -553,8 +596,9 @@ def _serialize_browse_listings(df: pd.DataFrame) -> list[dict]:
     return rows
 
 
-def _load_recommendation_source() -> pd.DataFrame:
-    return load_listing_features()
+def _load_recommendation_source(request: RecommendationRequest | None = None) -> pd.DataFrame:
+    hard = request.hard if request is not None else None
+    return load_listing_features(hard=hard)
 
 
 def _relaxation_candidates(
@@ -695,6 +739,54 @@ def _save_state(state: dict) -> None:
     session.modified = True
 
 
+def _get_chat_state() -> ChatState:
+    raw_state = session.get(CHAT_STATE_SESSION_KEY)
+    if not raw_state:
+        return ChatState()
+    return ChatState(**raw_state)
+
+
+def _save_chat_state(state: ChatState) -> None:
+    session[CHAT_STATE_SESSION_KEY] = state.model_dump()
+    session.modified = True
+
+
+def _get_chat_history() -> list[dict]:
+    history = session.get(CHAT_HISTORY_SESSION_KEY)
+    if not history:
+        return _empty_chat_history()
+    return history
+
+
+def _save_chat_history(history: list[dict]) -> None:
+    session[CHAT_HISTORY_SESSION_KEY] = history
+    session.modified = True
+
+
+def _sync_recommendation_state_from_chat(chat_state: ChatState) -> str | None:
+    prefs = chat_state.preferences
+    request_obj = llm_prefs_to_recommendation_request(prefs)
+    payload = {
+        "hard": asdict(request_obj.hard),
+        "soft": {
+            "budget_target": request_obj.soft.budget_target,
+            "move_in_budget_target": request_obj.soft.move_in_budget_target,
+            "distance_target": request_obj.soft.distance_target,
+            "desired_days_until_available": request_obj.soft.desired_days_until_available,
+            "weights": asdict(request_obj.soft.weights),
+            "amenities": asdict(request_obj.soft.amenities),
+        },
+        "limit": request_obj.limit,
+    }
+    state = {
+        "form_values": _build_form_values_from_llm_prefs(prefs),
+        "payload": payload,
+        "feedback": chat_state.feedback.to_ranker_feedback(),
+    }
+    _save_state(state)
+    return url_for("results")
+
+
 def _feedback_summary(feedback: dict[str, list[int]]) -> dict[str, int]:
     return {reaction: len(values) for reaction, values in feedback.items()}
 
@@ -739,16 +831,25 @@ def _select_results_for_display(
         return ranked.head(requested_limit).reset_index(drop=True), None
 
     unseen_ranked = ranked.loc[~ranked["listing_id"].isin(reacted_ids)].copy()
-    if not unseen_ranked.empty:
+    if len(unseen_ranked) >= requested_limit:
         return unseen_ranked.head(requested_limit).reset_index(drop=True), None
 
+    if not unseen_ranked.empty:
+        remaining_slots = max(requested_limit - len(unseen_ranked), 0)
+        backfill = ranked.loc[ranked["listing_id"].isin(reacted_ids)].head(remaining_slots)
+        combined = pd.concat([unseen_ranked, backfill], axis=0).head(requested_limit)
+        return (
+            combined.reset_index(drop=True),
+            "Showing fresh matches first, plus a few listings you already reacted to so the page stays full.",
+        )
+
     return (
-        ranked.head(1).reset_index(drop=True),
-        "You have already reacted to the current recommendations. Showing the best remaining match.",
+        ranked.head(requested_limit).reset_index(drop=True),
+        "You have already reacted to the current recommendations. Keeping your top matches visible while feedback reranks the pool.",
     )
 
 
-def _run_recommendations(state: dict) -> tuple[list[dict], int, list[dict], str | None, str | None]:
+def _run_recommendations(state: dict) -> tuple[list[dict], int, int, list[dict], str | None, str | None]:
     payload = state["payload"]
     feedback = state.get("feedback", _empty_feedback())
     recommendation_request = RecommendationRequest.from_dict(payload)
@@ -760,15 +861,23 @@ def _run_recommendations(state: dict) -> tuple[list[dict], int, list[dict], str 
         requested_limit,
         30,
     )
-    source = _load_recommendation_source()
+    source = _load_recommendation_source(recommendation_request)
 
     ranked = rank_listings(recommendation_request, df=source, feedback=feedback)
     ranked = _dedupe_results(ranked).reset_index(drop=True)
+    total_match_count = len(ranked)
     display_ranked, results_note = _select_results_for_display(ranked, feedback, requested_limit)
     suggestions = []
     if display_ranked.empty:
         suggestions = _relaxation_candidates(source, recommendation_request)
-    return _serialize_results(display_ranked, feedback), requested_limit, suggestions, None, results_note
+    return (
+        _serialize_results(display_ranked, feedback),
+        requested_limit,
+        total_match_count,
+        suggestions,
+        None,
+        results_note,
+    )
 
 
 @app.route("/")
@@ -785,6 +894,7 @@ def home():
         form_values=form_values,
         priority_fields=_ordered_ranked_fields(PRIORITY_FIELDS, form_values, "priority_"),
         amenity_fields=_ordered_ranked_fields(AMENITY_FIELDS, form_values, "amenity_priority_"),
+        chat_history=_get_chat_history(),
     )
 
 
@@ -844,10 +954,11 @@ def results():
         return redirect(url_for("home"))
 
     try:
-        results_data, requested_limit, suggestions, error_message, results_note = _run_recommendations(state)
+        results_data, requested_limit, total_match_count, suggestions, error_message, results_note = _run_recommendations(state)
     except Exception as exc:
         results_data = []
         requested_limit = _as_int(state["form_values"].get("limit"), 10) or 10
+        total_match_count = 0
         suggestions = []
         error_message = str(exc)
         results_note = None
@@ -857,6 +968,7 @@ def results():
         form_values=state["form_values"],
         results=results_data,
         result_count=len(results_data),
+        total_match_count=total_match_count,
         requested_limit=requested_limit,
         feedback_summary=_feedback_summary(state.get("feedback", _empty_feedback())),
         suggestions=suggestions,
@@ -883,6 +995,56 @@ def reset_feedback():
         state["feedback"] = _empty_feedback()
         _save_state(state)
     return redirect(url_for("results"))
+
+
+@app.route("/api/chat", methods=["POST"])
+def api_chat():
+    payload = request.get_json(silent=True) or {}
+    user_message = (payload.get("message") or "").strip()
+    if not user_message:
+        return jsonify({"status": "error", "message": "message is required"}), 400
+
+    chat_state = _get_chat_state()
+    chat_history = _get_chat_history()
+    chat_history.append({"role": "user", "content": user_message})
+
+    try:
+        response = handle_chat_message(user_message, chat_state, get_engine())
+        _save_chat_state(chat_state)
+
+        assistant_message = response.get("message") or "I updated your search."
+        chat_entry = {
+            "role": "assistant",
+            "content": assistant_message,
+            "type": response.get("type"),
+        }
+
+        if response.get("type") == "recommendation":
+            results_url = _sync_recommendation_state_from_chat(chat_state)
+            if results_url:
+                chat_entry["results_url"] = results_url
+                chat_entry["results_count"] = len(response.get("listings") or [])
+
+        chat_history.append(chat_entry)
+        _save_chat_history(chat_history)
+
+        return jsonify(
+            {
+                "status": "ok",
+                "reply": chat_entry,
+                "history": chat_history,
+            }
+        )
+    except Exception as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 500
+
+
+@app.route("/api/chat/reset", methods=["POST"])
+def api_chat_reset():
+    session.pop(CHAT_STATE_SESSION_KEY, None)
+    session[CHAT_HISTORY_SESSION_KEY] = _empty_chat_history()
+    session.modified = True
+    return jsonify({"status": "ok", "history": _get_chat_history()})
 
 
 @app.route("/health/db")
