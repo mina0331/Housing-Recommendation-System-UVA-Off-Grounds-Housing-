@@ -14,7 +14,7 @@ from include.extractors.extract_uva_offgrounds_housing import (
 )
 from include.load.migrate_to_db import main as migrate_to_db
 from include.transform.clean_housing_info import main as clean_housing_info
-
+from include.transform.feature_data import main as feature_data
 
 def run_pipeline():
     extracted_housing = extract_uva_offgrounds_housing()
@@ -29,6 +29,8 @@ def run_pipeline():
         return
     cleaned_housing = clean_housing_info(extracted_housing)
     migrate_to_db(cleaned_housing)
+    feature_data()
+    print("Feature data was successfully extracted")
 
 
 with DAG(
