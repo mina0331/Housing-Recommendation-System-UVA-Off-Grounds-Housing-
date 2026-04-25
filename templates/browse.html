@@ -11,18 +11,19 @@
         <section class="browse-hero">
             <div class="browse-hero__copy">
                 <p class="eyebrow">UVA Off-Grounds Housing</p>
-                <h1>Browse every listing, filter quickly, and open the original page for contact details.</h1>
+                <h1>Browse <br>
+                    Filter <br>
+                    and Match</h1>
                 <p class="hero-copy">
-                    Use the filters to narrow the list and jump into the guided match flow if you want
-                    help deciding.
+                    Click on the button below to match with listings
                 </p>
                 <div class="hero-actions">
-                    <a class="primary-button" href="{{ recommendation_url }}">Need help picking a place?</a>
+                    <a class="primary-button" href="{{ recommendation_url }}">Match</a>
                 </div>
             </div>
             <div class="browse-hero__stats">
                 <div class="hero-stat">
-                    <span class="hero-stat__label">Listings</span>
+                    <span class="hero-stat__label">Total Listings</span>
                     <strong id="listing-count">Loading...</strong>
                 </div>
                 <div class="hero-stat">
@@ -31,7 +32,7 @@
                 </div>
                 <div class="hero-stat">
                     <span class="hero-stat__label">Contact</span>
-                    <strong>Original listing link on every card</strong>
+                    <strong>Click on Contact on the listing card</strong>
                 </div>
             </div>
         </section>
@@ -39,7 +40,7 @@
         <section class="browse-toolbar">
             <div class="toolbar-head">
                 <h2>Browse Listings</h2>
-                <p>Filter and sort the database-backed listing feed without leaving the page.</p>
+                <p>Basic filter</p>
             </div>
 
             <div class="toolbar-grid">
@@ -48,15 +49,15 @@
                     <input type="search" id="filter-search" placeholder="Property name or address">
                 </label>
                 <label class="field">
-                    <span>Max monthly cost</span>
+                    <span>Max Monthly Cost</span>
                     <input type="number" id="filter-max-monthly" min="0" step="50" placeholder="Any">
                 </label>
                 <label class="field">
-                    <span>Minimum bedrooms</span>
+                    <span>Minimum Bedrooms</span>
                     <input type="number" id="filter-min-bedrooms" min="0" step="0.5" placeholder="Any">
                 </label>
                 <label class="field">
-                    <span>Max distance from campus</span>
+                    <span>Max distance from campus(miles)</span>
                     <input type="number" id="filter-max-campus-distance" min="0" step="0.1" placeholder="Any">
                 </label>
                 <label class="field">
@@ -100,13 +101,16 @@
                     <span>Hide “contact property”</span>
                 </label>
             </div>
+
+            <p>** "contact property" are listings where you must directly contact the property owner/management</p>
         </section>
 
-        <section class="browse-results browse-results--full">
-            <div class="results-head">
+        <div class="results-head">
                 <h2 id="results-title">Listings</h2>
                 <p id="results-summary">Loading listings...</p>
-            </div>
+        </div>
+        <section class="browse-results browse-results--full">
+            
             <div id="browse-results" class="browse-card-grid"></div>
             <div id="browse-empty" class="status-card empty-card browse-empty" hidden>
                 <h2>No listings match those filters.</h2>

@@ -107,6 +107,9 @@ select {
     grid-template-columns: 1.4fr 0.9fr;
     gap: 20px;
     padding: 34px;
+    /* background: url("/static/houses.webp") center/cover no-repeat; */
+    background: center/cover no-repeat;
+
 }
 
 .browse-hero__stats {
@@ -174,6 +177,9 @@ select {
 
 .browse-results--full {
     width: 100%;
+    max-height: 600px;
+    overflow-y: auto;
+    border-radius: 12px;
 }
 
 .results-head {
@@ -320,7 +326,6 @@ h3 {
 }
 
 .hero-copy,
-.section-header p,
 .section-note,
 .listing-address,
 .match-reasons,
@@ -339,6 +344,7 @@ h3 {
 .tag-row,
 .hero-actions,
 .reaction-form {
+    margin-top: 10px;
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
@@ -371,11 +377,11 @@ h3 {
 }
 
 .section-header {
+    margin-top: 10px;
     display: flex;
     justify-content: space-between;
-    align-items: end;
+    align-items: baseline;
     gap: 18px;
-    padding-bottom: 16px;
     border-bottom: 1px solid var(--line);
 }
 
@@ -383,6 +389,13 @@ h3 {
     display: grid;
     gap: 14px;
 }
+
+.form-section h3 {
+    margin-top: 15px;
+    display: grid;
+    gap: 14px;
+}
+
 
 .field-grid,
 .ranking-grid {

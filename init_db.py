@@ -5,7 +5,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS public.property (
     property_id SERIAL PRIMARY KEY,
@@ -163,7 +162,7 @@ def init_db() -> None:
     user = os.getenv("POSTGRES_USER")
     password = os.getenv("POSTGRES_PASSWORD")
     db = os.getenv("POSTGRES_DB")
-    port = os.getenv("POSTGRES_PORT", "5432")
+    port = os.getenv("POSTGRES_PORT", "5434")
     host = os.getenv("POSTGRES_HOST", get_db_host())
     engine = create_engine(
         f"postgresql+psycopg2://{user}:{password}@{host}:{port}/{db}"

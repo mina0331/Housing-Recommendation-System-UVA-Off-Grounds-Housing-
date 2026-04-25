@@ -10,15 +10,13 @@
     <main class="page-shell">
         <section class="hero-panel">
             <p class="eyebrow">Housing Match</p>
-            <h1>Tell us what matters, and we’ll surface the best-fit listings.</h1>
+            <h1>Input your preferences, and we'll match you with listings</h1>
             <p class="hero-copy">
-                Fill in your basics, mark the true dealbreakers, and rank what matters most.
-                After you see results, you can react to listings and the page will learn from it.
+                Fill in the basics, tell us your dealbreakers, and rank what features matter most to you.
+                Once you get the results, you can react to each listing, which will update your results.
             </p>
             <div class="hero-badges">
-                <span>Must-haves</span>
-                <span>Ranked priorities</span>
-                <span>Live feedback</span>
+                <a class="primary-button" href="{{ url_for('browse') }}">Browse</a>
             </div>
         </section>
 
@@ -26,14 +24,14 @@
             <form action="{{ url_for('recommend') }}" method="post" class="preference-form">
                 <div class="section-header">
                     <h2>Your Search</h2>
-                    <p>Leave anything blank if you are flexible.</p>
+                    <p>Leave conditions optional for you blank</p>
                 </div>
 
                 <section class="form-section">
-                    <h3>Your Basics</h3>
+                    <h3>Basics</h3>
                     <div class="field-grid">
                         <label class="field">
-                            <span>Listings to show</span>
+                            <span>Number of listings to recommend</span>
                             <input type="number" name="limit" min="1" max="50" value="{{ form_values.limit }}">
                         </label>
                         <label class="field">
@@ -41,41 +39,41 @@
                             <input type="number" step="0.5" min="0" name="min_bedrooms" value="{{ form_values.min_bedrooms }}">
                         </label>
                         <label class="field">
-                            <span>How many people need to fit</span>
+                            <span>How many people</span>
                             <input type="number" min="1" name="party_size" value="{{ form_values.party_size }}">
                         </label>
                     </div>
                 </section>
 
                 <section class="form-section">
-                    <h3>Budgets, Timing, and Distance</h3>
-                    <p class="section-note">Check “must” only when that limit cannot be broken.</p>
+                    <h3>Budget/Location/Start Date</h3>
+                    <p class="section-note">Check "required" when the condition is needed</p>
                     <div class="limit-grid">
                         <label class="field">
-                            <span>Monthly budget</span>
+                            <span>Max monthly budget</span>
                             <input type="number" min="0" step="50" name="monthly_budget" value="{{ form_values.monthly_budget }}">
                         </label>
                         <label class="must-toggle">
                             <input type="checkbox" name="monthly_budget_must" {% if form_values.monthly_budget_must %}checked{% endif %}>
-                            <span>Must stay within this</span>
+                            <span>required</span>
                         </label>
 
                         <label class="field">
-                            <span>Move-in budget</span>
+                            <span>Max move-in budget (fees, etc.) </span>
                             <input type="number" min="0" step="50" name="move_in_budget" value="{{ form_values.move_in_budget }}">
                         </label>
                         <label class="must-toggle">
                             <input type="checkbox" name="move_in_budget_must" {% if form_values.move_in_budget_must %}checked{% endif %}>
-                            <span>Must stay within this</span>
+                            <span>required</span>
                         </label>
 
                         <label class="field">
-                            <span>Farthest distance from campus</span>
+                            <span>Max distance from campus (miles)</span>
                             <input type="number" min="0" step="0.1" name="distance" value="{{ form_values.distance }}">
                         </label>
                         <label class="must-toggle">
                             <input type="checkbox" name="distance_must" {% if form_values.distance_must %}checked{% endif %}>
-                            <span>Must stay within this</span>
+                            <span>required</span>
                         </label>
 
                         <label class="field">
@@ -84,17 +82,20 @@
                         </label>
                         <label class="must-toggle">
                             <input type="checkbox" name="move_in_by_must" {% if form_values.move_in_by_must %}checked{% endif %}>
-                            <span>Must be ready by then</span>
+                            <span>required</span>
                         </label>
                     </div>
                 </section>
 
                 <section class="form-section">
                     <h3>Dealbreakers</h3>
+                    <p>Check the boxes of features/ammenities that you required <br>
+                        ** "contact property" are listings where you must directly contact the property owner/management <br>
+                    </p>
                     <div class="checkbox-grid">
                         <label class="check">
                             <input type="checkbox" name="need_parking" {% if form_values.need_parking %}checked{% endif %}>
-                            <span>Parking is a must</span>
+                            <span>Parking</span>
                         </label>
                         <label class="check">
                             <input type="checkbox" name="need_free_parking" {% if form_values.need_free_parking %}checked{% endif %}>
@@ -122,15 +123,15 @@
                         </label>
                         <label class="check">
                             <input type="checkbox" name="need_laundry" {% if form_values.need_laundry %}checked{% endif %}>
-                            <span>Laundry is a must</span>
+                            <span>Laundry</span>
                         </label>
                         <label class="check">
                             <input type="checkbox" name="need_furnished" {% if form_values.need_furnished %}checked{% endif %}>
-                            <span>Furnished is a must</span>
+                            <span>Furnished</span>
                         </label>
                         <label class="check">
                             <input type="checkbox" name="need_pets" {% if form_values.need_pets %}checked{% endif %}>
-                            <span>Pet-friendly is a must</span>
+                            <span>Pet-friendly</span>
                         </label>
                         <label class="check">
                             <input type="checkbox" name="need_cats" {% if form_values.need_cats %}checked{% endif %}>
@@ -142,25 +143,26 @@
                         </label>
                         <label class="check">
                             <input type="checkbox" name="skip_contact_only" {% if form_values.skip_contact_only %}checked{% endif %}>
-                            <span>Skip “contact property” listings</span>
+                            <span>Remove “contact property” listings</span>
                         </label>
                         <label class="check">
                             <input type="checkbox" name="skip_unavailable" {% if form_values.skip_unavailable %}checked{% endif %}>
-                            <span>Skip unavailable listings</span>
+                            <span>Remove unavailable listings</span>
                         </label>
                     </div>
+
                 </section>
 
                 <section class="form-section">
-                    <h3>What Matters Most?</h3>
-                    <p class="section-note">Drag to reorder, or use the move buttons. Top of the list means most important.</p>
+                    <h3>Pt. 1 Rank conditions that matter to you the most</h3>
+                    <p class="section-note">Drag to reorder or use the move buttons. The ordering goes from most to least important</p>
                     <div class="ranking-board" data-ranking-board>
                         <ol class="ranking-list" data-ranking-list>
                         {% for field in priority_fields %}
                         <li class="ranking-item" data-ranking-item draggable="true">
                             <input type="hidden" name="priority_{{ field.key }}" value="{{ field.rank }}" data-rank-input>
                             <div class="ranking-item__position" data-rank-number>{{ loop.index }}</div>
-                            <button
+                            <!-- <button
                                 type="button"
                                 class="ranking-item__handle"
                                 data-rank-handle
@@ -168,7 +170,7 @@
                                 title="Drag to reorder"
                             >
                                 Drag
-                            </button>
+                            </button> -->
                             <div class="ranking-item__body">
                                 <strong>{{ field.label }}</strong>
                             </div>
@@ -183,15 +185,15 @@
                 </section>
 
                 <section class="form-section">
-                    <h3>Rank the Extras</h3>
-                    <p class="section-note">Use this to break ties between otherwise similar listings.</p>
+                    <h3>Pt. 2 Rank conditions that matter to you the most</h3>
+                    <!-- <p class="section-note">Use this to break ties between otherwise similar listings.</p> -->
                     <div class="ranking-board" data-ranking-board>
                         <ol class="ranking-list" data-ranking-list>
                         {% for field in amenity_fields %}
                         <li class="ranking-item" data-ranking-item draggable="true">
                             <input type="hidden" name="amenity_priority_{{ field.key }}" value="{{ field.rank }}" data-rank-input>
                             <div class="ranking-item__position" data-rank-number>{{ loop.index }}</div>
-                            <button
+                            <!-- <button
                                 type="button"
                                 class="ranking-item__handle"
                                 data-rank-handle
@@ -199,7 +201,7 @@
                                 title="Drag to reorder"
                             >
                                 Drag
-                            </button>
+                            </button> -->
                             <div class="ranking-item__body">
                                 <strong>{{ field.label }}</strong>
                             </div>
@@ -214,8 +216,7 @@
                 </section>
 
                 <div class="form-actions">
-                    <button type="submit" class="primary-button">Show Listings</button>
-                    <a class="ghost-button" href="{{ url_for('health_db') }}">Check DB Health</a>
+                    <button type="submit" class="primary-button">Match</button>
                 </div>
             </form>
         </section>
