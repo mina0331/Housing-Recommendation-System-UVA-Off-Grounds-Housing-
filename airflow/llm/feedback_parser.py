@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import logging
 import os
 import re
 
 from openai import OpenAI
 
 from .feedback_schema import ListingFeedback
+
+
+logger = logging.getLogger(__name__)
 
 
 def _get_client() -> OpenAI | None:
@@ -97,6 +101,7 @@ def _heuristic_parse_feedback(user_message: str, last_results: list[dict] | None
 def parse_feedback_with_llm(user_message: str, last_results: list[dict] | None = None) -> ListingFeedback:
     client = _get_client()
     if client is None:
+        logger.info("LLM feedback parser using heuristic fallback because OPENAI_API_KEY is not set")
         return _heuristic_parse_feedback(user_message, last_results=last_results)
 
     try:
@@ -120,5 +125,6 @@ def parse_feedback_with_llm(user_message: str, last_results: list[dict] | None =
             text_format=ListingFeedback,
         )
         return response.output_parsed
-    except Exception:
+    except Exception as exc:
+        logger.warning("LLM feedback parser falling back to heuristics after OpenAI parse failure: %s", exc)
         return _heuristic_parse_feedback(user_message, last_results=last_results)

@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from datetime import datetime
+import logging
 import os
 import re
 
 from openai import OpenAI
 
 from .schemas import LLMHousingPreferences
+
+
+logger = logging.getLogger(__name__)
 
 
 def _get_client() -> OpenAI | None:
@@ -70,11 +74,13 @@ def _has_local_requirement(text: str, keyword: str) -> bool:
 def _heuristic_parse_preferences(user_message: str) -> LLMHousingPreferences:
     text = user_message.lower()
     parsed: dict = {}
+    compact_text = text.strip()
 
     monthly_budget = _search_money(
         [
             r"\b(?:under|up to|max(?:imum)?|budget(?: is)?|monthly budget(?: is)?|rent(?: is)?|monthly rent(?: is)?)\s*\$?\s*(\d[\d,]*)\b",
             r"\$\s*(\d[\d,]*)\s*(?:/month|per month|monthly)\b",
+            r"^\$?\s*(\d[\d,]*)\s*$",
         ],
         text,
     )
@@ -93,7 +99,10 @@ def _heuristic_parse_preferences(user_message: str) -> LLMHousingPreferences:
         parsed["move_in_budget"] = move_in_budget
 
     distance_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:miles|mile|mi)\b", text)
-    if distance_match and any(token in text for token in ["distance", "grounds", "uva", "campus", "walk"]):
+    if distance_match and (
+        any(token in text for token in ["distance", "grounds", "uva", "campus", "walk"])
+        or re.fullmatch(r"\d+(?:\.\d+)?\s*(?:miles|mile|mi)", compact_text) is not None
+    ):
         parsed["max_distance"] = float(distance_match.group(1))
 
     bedroom_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:bed|beds|bedroom|bedrooms|br)\b", text)
@@ -125,6 +134,7 @@ def _heuristic_parse_preferences(user_message: str) -> LLMHousingPreferences:
 def parse_preferences_with_llm(user_message: str) -> LLMHousingPreferences:
     client = _get_client()
     if client is None:
+        logger.info("LLM parser using heuristic fallback because OPENAI_API_KEY is not set")
         return _heuristic_parse_preferences(user_message)
 
     try:
@@ -134,9 +144,35 @@ def parse_preferences_with_llm(user_message: str) -> LLMHousingPreferences:
                 {
                     "role": "system",
                     "content": """
-                    Extract housing preferences from the user's message.
-                    Only include preferences that are clearly stated or strongly implied.
-                    Do not make up missing values.
+                    You extract structured preferences for a UVA off-campus housing recommender.
+                    The app only recommends off-campus rentals near UVA.
+                    Assume off-campus housing by default unless the user explicitly says otherwise.
+
+                    Extract only these supported fields:
+                    - max_budget: maximum total monthly rent the user will accept
+                    - target_budget: ideal monthly budget when stated or implied
+                    - min_bedrooms: minimum bedrooms needed
+                    - party_size: number of people who need to fit
+                    - max_distance: farthest acceptable distance from Grounds/UVA/campus in miles
+                    - move_in_budget: maximum acceptable upfront or move-in cost
+                    - available_by: latest acceptable move-in date
+                    - desired_days_until_available: preferred availability timing when the user talks in relative time
+                    - require_parking
+                    - require_laundry
+                    - require_furnished
+                    - require_pets_allowed
+                    - require_cats_allowed
+                    - require_dogs_allowed
+                    - vibe: style words like quiet, social, luxury, student-friendly when explicitly stated
+                    - limit: number of listings requested
+
+                    Extraction rules:
+                    - Only populate fields that are clearly stated or strongly implied.
+                    - Treat words like "must", "need", "required", and "dealbreaker" as hard requirements.
+                    - Treat words like "preferred", "nice to have", and "would be nice" as soft preferences, not hard requirements.
+                    - Do not invent unsupported fields.
+                    - Do not ask questions in your output.
+                    - Return structured data only.
                     """,
                 },
                 {
@@ -147,5 +183,6 @@ def parse_preferences_with_llm(user_message: str) -> LLMHousingPreferences:
             text_format=LLMHousingPreferences,
         )
         return response.output_parsed
-    except Exception:
+    except Exception as exc:
+        logger.warning("LLM parser falling back to heuristics after OpenAI parse failure: %s", exc)
         return _heuristic_parse_preferences(user_message)

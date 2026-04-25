@@ -769,8 +769,16 @@ def _save_chat_history(history: list[dict]) -> None:
 def _sync_recommendation_state_from_chat(chat_state: ChatState) -> str | None:
     prefs = chat_state.preferences
     request_obj = llm_prefs_to_recommendation_request(prefs)
+    available_by = (
+        request_obj.hard.available_by.isoformat()
+        if request_obj.hard.available_by is not None
+        else None
+    )
     payload = {
-        "hard": asdict(request_obj.hard),
+        "hard": {
+            **asdict(request_obj.hard),
+            "available_by": available_by,
+        },
         "soft": {
             "budget_target": request_obj.soft.budget_target,
             "move_in_budget_target": request_obj.soft.move_in_budget_target,

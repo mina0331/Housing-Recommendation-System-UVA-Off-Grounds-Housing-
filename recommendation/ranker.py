@@ -318,6 +318,10 @@ def rank_listings(
     if filtered.empty:
         return filtered
 
+    if "effective_total_monthly_cost" not in filtered.columns:
+        filtered = filtered.copy()
+        filtered["effective_total_monthly_cost"] = effective_total_monthly_cost(filtered)
+
     component_scores = compute_component_scores(filtered, request.soft)
     weight_map = request.soft.weights.normalized()
 
