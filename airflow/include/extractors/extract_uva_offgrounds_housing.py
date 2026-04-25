@@ -290,6 +290,15 @@ def extract_floor_plans(floor_plan_container):
             "max_occupants": max_occupants
         }
 
+        has_listing_signal = any(
+            value not in (None, "")
+            for key, value in plan.items()
+            if key != "sqft"
+        )
+        if not has_listing_signal:
+            print(f"[DEBUG] Skipping sparse floor plan {i}: {plan}")
+            continue
+
         print(f"[DEBUG] Floor plan {i}: {plan}")
         floor_plans.append(plan)
 
