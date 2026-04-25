@@ -257,8 +257,22 @@ def clean_df(df):
         )
 
 
-    # 5. remove duplicate rows
-    df = df.drop_duplicates()
+    # 5. remove duplicate rows using only hashable columns.
+    # Raw scraped frames can still contain nested dict/list objects at this stage,
+    # which makes a blanket drop_duplicates() fail inside pandas hashing.
+    dedupe_subset = []
+    for col in df.columns:
+        series = df[col].dropna()
+        if series.empty:
+            dedupe_subset.append(col)
+            continue
+        sample = series.iloc[0]
+        if isinstance(sample, (dict, list, set)):
+            continue
+        dedupe_subset.append(col)
+
+    if dedupe_subset:
+        df = df.drop_duplicates(subset=dedupe_subset)
     return df
 
 

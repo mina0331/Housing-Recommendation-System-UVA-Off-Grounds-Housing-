@@ -389,26 +389,26 @@ def create_listing_features_table(engine):
             ELSE (lb.availability_date - CURRENT_DATE)
         END AS days_until_available,
         CASE
-            WHEN lb.availability_date IS NOT NULL THEN 1
-            ELSE 0
+            WHEN lb.availability_date IS NOT NULL THEN TRUE
+            ELSE FALSE
         END AS has_availability_date,
         CASE
             WHEN lb.availability_text IN (
                 'contact property',
                 'call for availability',
                 'contact for availability'
-            ) THEN 1
-            ELSE 0
+            ) THEN TRUE
+            ELSE FALSE
         END AS availability_requires_contact,
         CASE
-            WHEN lb.availability_text IN ('not available', 'unavailable') THEN 1
-            ELSE 0
+            WHEN lb.availability_text IN ('not available', 'unavailable') THEN TRUE
+            ELSE FALSE
         END AS availability_not_available,
         COALESCE(a.amenity_count, 0) AS amenity_count,
-        COALESCE(a.has_pool, 0) AS has_pool,
-        COALESCE(a.has_gym, 0) AS has_gym,
-        COALESCE(a.has_laundry_in_unit, 0) AS has_laundry_in_unit,
-        COALESCE(a.has_laundry_shared, 0) AS has_laundry_shared,
+        (COALESCE(a.has_pool, 0) = 1) AS has_pool,
+        (COALESCE(a.has_gym, 0) = 1) AS has_gym,
+        (COALESCE(a.has_laundry_in_unit, 0) = 1) AS has_laundry_in_unit,
+        (COALESCE(a.has_laundry_shared, 0) = 1) AS has_laundry_shared,
         CASE
             WHEN COALESCE(a.has_parking, 0) = 1
                  OR COALESCE(pol.has_parking_policy, 0) = 1
@@ -421,8 +421,8 @@ def create_listing_features_table(engine):
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%parking %'
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%off-street%'
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%on-street%'
-            THEN 1
-            ELSE 0
+            THEN TRUE
+            ELSE FALSE
         END AS has_parking,
         CASE
             WHEN COALESCE(pol.has_free_parking, 0) = 1
@@ -430,22 +430,22 @@ def create_listing_features_table(engine):
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%free parking%'
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%included parking%'
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%parking included%'
-            THEN 1
-            ELSE 0
+            THEN TRUE
+            ELSE FALSE
         END AS has_free_parking,
         CASE
             WHEN COALESCE(pol.has_garage_parking, 0) = 1
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%garage%'
-            THEN 1
-            ELSE 0
+            THEN TRUE
+            ELSE FALSE
         END AS has_garage_parking,
         CASE
             WHEN COALESCE(pol.has_street_parking, 0) = 1
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%street parking%'
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%on-street%'
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%on street%'
-            THEN 1
-            ELSE 0
+            THEN TRUE
+            ELSE FALSE
         END AS has_street_parking,
         CASE
             WHEN COALESCE(pol.has_reserved_parking, 0) = 1
@@ -453,45 +453,45 @@ def create_listing_features_table(engine):
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%reserved spaces%'
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%assigned spaces%'
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%assigned spots%'
-            THEN 1
-            ELSE 0
+            THEN TRUE
+            ELSE FALSE
         END AS has_reserved_parking,
         CASE
             WHEN COALESCE(pol.has_covered_parking, 0) = 1
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%covered parking%'
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%carport%'
-            THEN 1
-            ELSE 0
+            THEN TRUE
+            ELSE FALSE
         END AS has_covered_parking,
         CASE
             WHEN COALESCE(pol.has_surface_lot_parking, 0) = 1
                  OR LOWER(COALESCE(pr.description, '')) LIKE '%surface lot%'
-            THEN 1
-            ELSE 0
+            THEN TRUE
+            ELSE FALSE
         END AS has_surface_lot_parking,
-        COALESCE(a.has_pet_friendly, 0) AS has_pet_friendly,
-        COALESCE(a.has_balcony_patio_deck, 0) AS has_balcony_patio_deck,
-        COALESCE(a.has_air_conditioning, 0) AS has_air_conditioning,
-        COALESCE(a.has_heating, 0) AS has_heating,
-        COALESCE(a.has_internet_wifi, 0) AS has_internet_wifi,
-        COALESCE(a.has_furnished, 0) AS has_furnished,
-        COALESCE(a.has_storage, 0) AS has_storage,
-        COALESCE(a.has_outdoor_space, 0) AS has_outdoor_space,
-        COALESCE(a.has_appliances_kitchen, 0) AS has_appliances_kitchen,
-        COALESCE(a.has_flooring, 0) AS has_flooring,
-        COALESCE(a.has_accessibility, 0) AS has_accessibility,
-        COALESCE(a.has_security_access, 0) AS has_security_access,
-        COALESCE(a.has_workspace_business, 0) AS has_workspace_business,
-        COALESCE(a.has_package_mail, 0) AS has_package_mail,
-        COALESCE(a.has_transportation, 0) AS has_transportation,
-        COALESCE(a.has_sports_recreation, 0) AS has_sports_recreation,
-        COALESCE(a.has_utilities_included, 0) AS has_utilities_included,
-        COALESCE(a.has_management_services, 0) AS has_management_services,
+        (COALESCE(a.has_pet_friendly, 0) = 1) AS has_pet_friendly,
+        (COALESCE(a.has_balcony_patio_deck, 0) = 1) AS has_balcony_patio_deck,
+        (COALESCE(a.has_air_conditioning, 0) = 1) AS has_air_conditioning,
+        (COALESCE(a.has_heating, 0) = 1) AS has_heating,
+        (COALESCE(a.has_internet_wifi, 0) = 1) AS has_internet_wifi,
+        (COALESCE(a.has_furnished, 0) = 1) AS has_furnished,
+        (COALESCE(a.has_storage, 0) = 1) AS has_storage,
+        (COALESCE(a.has_outdoor_space, 0) = 1) AS has_outdoor_space,
+        (COALESCE(a.has_appliances_kitchen, 0) = 1) AS has_appliances_kitchen,
+        (COALESCE(a.has_flooring, 0) = 1) AS has_flooring,
+        (COALESCE(a.has_accessibility, 0) = 1) AS has_accessibility,
+        (COALESCE(a.has_security_access, 0) = 1) AS has_security_access,
+        (COALESCE(a.has_workspace_business, 0) = 1) AS has_workspace_business,
+        (COALESCE(a.has_package_mail, 0) = 1) AS has_package_mail,
+        (COALESCE(a.has_transportation, 0) = 1) AS has_transportation,
+        (COALESCE(a.has_sports_recreation, 0) = 1) AS has_sports_recreation,
+        (COALESCE(a.has_utilities_included, 0) = 1) AS has_utilities_included,
+        (COALESCE(a.has_management_services, 0) = 1) AS has_management_services,
         CASE
             WHEN COALESCE(a.has_laundry_in_unit, 0) = 1
                  OR COALESCE(a.has_laundry_shared, 0) = 1
-            THEN 1
-            ELSE 0
+            THEN TRUE
+            ELSE FALSE
         END AS has_any_laundry,
         COALESCE(pol.mandatory_monthly_fees, 0) AS mandatory_monthly_fees,
         COALESCE(pol.utility_fee_monthly, 0) AS utility_fee_monthly,
@@ -502,16 +502,16 @@ def create_listing_features_table(engine):
         pol.security_deposit,
         pol.application_fee,
         pol.pet_fee_one_time,
-        COALESCE(pol.pets_allowed, 0) AS pets_allowed,
-        COALESCE(pol.cats_allowed, 0) AS cats_allowed,
-        COALESCE(pol.dogs_allowed, 0) AS dogs_allowed,
-        COALESCE(pol.internet_included, 0) AS internet_included,
-        COALESCE(pol.trash_included, 0) AS trash_included,
-        COALESCE(pol.water_included, 0) AS water_included,
-        COALESCE(pol.electric_usage_based, 0) AS electric_usage_based,
+        (COALESCE(pol.pets_allowed, 0) = 1) AS pets_allowed,
+        (COALESCE(pol.cats_allowed, 0) = 1) AS cats_allowed,
+        (COALESCE(pol.dogs_allowed, 0) = 1) AS dogs_allowed,
+        (COALESCE(pol.internet_included, 0) = 1) AS internet_included,
+        (COALESCE(pol.trash_included, 0) = 1) AS trash_included,
+        (COALESCE(pol.water_included, 0) = 1) AS water_included,
+        (COALESCE(pol.electric_usage_based, 0) = 1) AS electric_usage_based,
         COALESCE(pol.included_policy_count, 0) AS included_policy_count,
-        COALESCE(pol.has_variable_fees, 0) AS has_variable_fees,
-        COALESCE(pol.has_usage_based_fees, 0) AS has_usage_based_fees,
+        (COALESCE(pol.has_variable_fees, 0) = 1) AS has_variable_fees,
+        (COALESCE(pol.has_usage_based_fees, 0) = 1) AS has_usage_based_fees,
         CASE
             WHEN lb.price IS NOT NULL
             THEN lb.price + COALESCE(pol.mandatory_monthly_fees, 0)

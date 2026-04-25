@@ -6,7 +6,6 @@ import re
 from openai import OpenAI
 
 from .feedback_schema import ListingFeedback
-from .ollama_client import chat_json, ollama_available
 
 
 def _get_client() -> OpenAI | None:
@@ -15,10 +14,74 @@ def _get_client() -> OpenAI | None:
     return OpenAI()
 
 
-def _heuristic_parse_feedback(user_message: str) -> ListingFeedback:
+ORDINAL_WORDS = {
+    "first": 0,
+    "1st": 0,
+    "second": 1,
+    "2nd": 1,
+    "third": 2,
+    "3rd": 2,
+    "fourth": 3,
+    "4th": 3,
+    "fifth": 4,
+    "5th": 4,
+    "last": -1,
+}
+
+
+def _listing_id_for_position(last_results: list[dict], position: int) -> int | None:
+    if not last_results:
+        return None
+    try:
+        listing = last_results[position]
+    except IndexError:
+        return None
+    listing_id = listing.get("listing_id")
+    try:
+        return int(listing_id)
+    except (TypeError, ValueError):
+        return None
+
+
+def _listing_ids_from_context(text: str, last_results: list[dict]) -> tuple[list[int], list[int]]:
+    liked_ids: list[int] = []
+    disliked_ids: list[int] = []
+
+    like_pattern = re.compile(r"(?:like|love|liked|loved)\s+(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\b")
+    dislike_pattern = re.compile(r"(?:hate|dislike|disliked|remove|skip)\s+(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\b")
+
+    for match in like_pattern.findall(text):
+        listing_id = _listing_id_for_position(last_results, ORDINAL_WORDS[match])
+        if listing_id is not None:
+            liked_ids.append(listing_id)
+
+    for match in dislike_pattern.findall(text):
+        listing_id = _listing_id_for_position(last_results, ORDINAL_WORDS[match])
+        if listing_id is not None:
+            disliked_ids.append(listing_id)
+
+    for listing in last_results:
+        property_name = (listing.get("property_name") or "").strip().lower()
+        if not property_name or property_name not in text:
+            continue
+        listing_id = listing.get("listing_id")
+        try:
+            listing_id = int(listing_id)
+        except (TypeError, ValueError):
+            continue
+        if re.search(rf"(?:like|love|liked|loved).*{re.escape(property_name)}|{re.escape(property_name)}.*(?:like|love|liked|loved)", text):
+            liked_ids.append(listing_id)
+        if re.search(rf"(?:hate|dislike|disliked|remove|skip).*{re.escape(property_name)}|{re.escape(property_name)}.*(?:hate|dislike|disliked|remove|skip)", text):
+            disliked_ids.append(listing_id)
+
+    return sorted(set(liked_ids)), sorted(set(disliked_ids))
+
+
+def _heuristic_parse_feedback(user_message: str, last_results: list[dict] | None = None) -> ListingFeedback:
     text = user_message.lower()
     liked_listing_ids = [int(match) for match in re.findall(r"(?:like|love|liked|loved)\s+(?:listing\s+)?#?(\d+)", text)]
     disliked_listing_ids = [int(match) for match in re.findall(r"(?:hate|dislike|disliked|remove)\s+(?:listing\s+)?#?(\d+)", text)]
+    contextual_likes, contextual_dislikes = _listing_ids_from_context(text, last_results or [])
 
     return ListingFeedback(
         cheaper=any(token in text for token in ["cheaper", "less expensive", "lower budget"]),
@@ -26,39 +89,15 @@ def _heuristic_parse_feedback(user_message: str) -> ListingFeedback:
         more_amenities="more amenities" in text,
         more_available=any(token in text for token in ["available sooner", "more available", "available now"]),
         more_pet_friendly="more pet friendly" in text,
-        liked_listing_ids=liked_listing_ids,
-        disliked_listing_ids=disliked_listing_ids,
+        liked_listing_ids=sorted(set(liked_listing_ids + contextual_likes)),
+        disliked_listing_ids=sorted(set(disliked_listing_ids + contextual_dislikes)),
     )
 
 
-def parse_feedback_with_llm(user_message: str) -> ListingFeedback:
+def parse_feedback_with_llm(user_message: str, last_results: list[dict] | None = None) -> ListingFeedback:
     client = _get_client()
-    if client is None and ollama_available():
-        try:
-            payload = chat_json(
-                system_prompt="""
-                Extract feedback about recommended housing listings.
-                Return only valid JSON matching this schema:
-                {
-                  "cheaper": bool,
-                  "closer": bool,
-                  "more_amenities": bool,
-                  "more_available": bool,
-                  "more_pet_friendly": bool,
-                  "liked_listing_ids": int[],
-                  "disliked_listing_ids": int[]
-                }
-                Only mark feedback that is clearly stated.
-                Do not guess listing IDs unless the user explicitly refers to a listing number.
-                """,
-                user_prompt=user_message,
-            )
-            return ListingFeedback(**payload)
-        except Exception:
-            return _heuristic_parse_feedback(user_message)
-
     if client is None:
-        return _heuristic_parse_feedback(user_message)
+        return _heuristic_parse_feedback(user_message, last_results=last_results)
 
     try:
         response = client.responses.parse(
@@ -69,16 +108,17 @@ def parse_feedback_with_llm(user_message: str) -> ListingFeedback:
                     "content": """
                     Extract feedback about the recommended housing listings.
                     Only mark feedback that is clearly stated.
-                    Do not guess listing IDs unless the user explicitly refers to a listing number.
+                    You may resolve references like "the first one" or a named property
+                    only when they clearly match the provided recent results.
                     """,
                 },
                 {
                     "role": "user",
-                    "content": user_message,
+                    "content": f"Recent results: {last_results or []}\n\nUser message: {user_message}",
                 },
             ],
             text_format=ListingFeedback,
         )
         return response.output_parsed
     except Exception:
-        return _heuristic_parse_feedback(user_message)
+        return _heuristic_parse_feedback(user_message, last_results=last_results)

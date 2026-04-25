@@ -199,6 +199,9 @@ def _build_form_values_from_llm_prefs(prefs) -> dict:
     if prefs.max_distance is not None:
         values["distance"] = str(prefs.max_distance)
         values["distance_must"] = True
+    if getattr(prefs, "available_by", None) is not None:
+        values["move_in_by"] = prefs.available_by.isoformat()
+        values["move_in_by_must"] = True
 
     values["need_parking"] = prefs.require_parking
     values["need_laundry"] = prefs.require_laundry

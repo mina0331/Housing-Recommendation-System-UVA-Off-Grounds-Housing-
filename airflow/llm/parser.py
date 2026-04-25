@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+from datetime import datetime
 import os
 import re
 
 from openai import OpenAI
 
-from .ollama_client import chat_json, ollama_available
 from .schemas import LLMHousingPreferences
 
 
@@ -15,14 +15,82 @@ def _get_client() -> OpenAI | None:
     return OpenAI()
 
 
+def _parse_money(text_value: str) -> float:
+    return float(text_value.replace(",", ""))
+
+
+def _search_money(patterns: list[str], text: str) -> float | None:
+    for pattern in patterns:
+        match = re.search(pattern, text)
+        if match:
+            return _parse_money(match.group(1))
+    return None
+
+
+def _search_date(text: str) -> datetime.date | None:
+    month_name_match = re.search(
+        r"\b(?:move in by|by|available by|before)\s+"
+        r"(january|february|march|april|may|june|july|august|september|october|november|december)\s+"
+        r"(\d{1,2})(?:,)?\s+(\d{4})\b",
+        text,
+        re.I,
+    )
+    if month_name_match:
+        month_name, day, year = month_name_match.groups()
+        return datetime.strptime(f"{month_name} {day} {year}", "%B %d %Y").date()
+
+    numeric_match = re.search(
+        r"\b(?:move in by|by|available by|before)\s+(\d{1,2}/\d{1,2}/\d{2,4})\b",
+        text,
+        re.I,
+    )
+    if numeric_match:
+        raw = numeric_match.group(1)
+        for fmt in ("%m/%d/%Y", "%m/%d/%y"):
+            try:
+                return datetime.strptime(raw, fmt).date()
+            except ValueError:
+                continue
+
+    return None
+
+
+def _has_local_requirement(text: str, keyword: str) -> bool:
+    clauses = [clause.strip() for clause in re.split(r"[.!?;,]", text) if clause.strip()]
+    for clause in clauses:
+        if keyword not in clause:
+            continue
+        if any(token in clause for token in ["preferred", "prefer", "nice to have", "would be nice"]):
+            return False
+        if any(token in clause for token in ["must", "must-have", "must have", "required", "requirement", "need", "needs"]):
+            return True
+    return False
+
+
 def _heuristic_parse_preferences(user_message: str) -> LLMHousingPreferences:
     text = user_message.lower()
     parsed: dict = {}
 
-    budget_match = re.search(r"\$?\s*(\d[\d,]*)\s*(?:/month|per month|monthly)?", text)
-    if budget_match and any(token in text for token in ["budget", "max", "under", "up to", "monthly", "rent"]):
-        parsed["max_budget"] = float(budget_match.group(1).replace(",", ""))
+    monthly_budget = _search_money(
+        [
+            r"\b(?:under|up to|max(?:imum)?|budget(?: is)?|monthly budget(?: is)?|rent(?: is)?|monthly rent(?: is)?)\s*\$?\s*(\d[\d,]*)\b",
+            r"\$\s*(\d[\d,]*)\s*(?:/month|per month|monthly)\b",
+        ],
+        text,
+    )
+    if monthly_budget is not None:
+        parsed["max_budget"] = monthly_budget
         parsed["target_budget"] = parsed["max_budget"]
+
+    move_in_budget = _search_money(
+        [
+            r"\b(?:move[- ]in costs?|move[- ]in budget|upfront costs?|upfront budget|deposit budget)\s*(?:under|up to|below|around|is)?\s*\$?\s*(\d[\d,]*)\b",
+            r"\bkeep move[- ]in costs?\s*(?:under|below)\s*\$?\s*(\d[\d,]*)\b",
+        ],
+        text,
+    )
+    if move_in_budget is not None:
+        parsed["move_in_budget"] = move_in_budget
 
     distance_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:miles|mile|mi)\b", text)
     if distance_match and any(token in text for token in ["distance", "grounds", "uva", "campus", "walk"]):
@@ -36,56 +104,26 @@ def _heuristic_parse_preferences(user_message: str) -> LLMHousingPreferences:
     if party_match:
         parsed["party_size"] = int(party_match.group(1))
 
-    limit_match = re.search(r"\b(?:show|give|recommend|top)\s+(\d+)\b", text)
+    limit_match = re.search(r"\b(?:show|give|recommend|top)\s+(?:me\s+)?(\d+)\b", text)
     if limit_match:
         parsed["limit"] = max(int(limit_match.group(1)), 1)
 
-    parsed["require_parking"] = "parking" in text and any(token in text for token in ["must", "need", "require"])
-    parsed["require_laundry"] = "laundry" in text and any(token in text for token in ["must", "need", "require"])
-    parsed["require_furnished"] = "furnished" in text and any(token in text for token in ["must", "need", "require"])
-    parsed["require_pets_allowed"] = any(token in text for token in ["pet friendly", "pets allowed"]) and any(
-        token in text for token in ["must", "need", "require"]
-    )
-    parsed["require_cats_allowed"] = "cats" in text and any(token in text for token in ["must", "need", "require"])
-    parsed["require_dogs_allowed"] = "dogs" in text and any(token in text for token in ["must", "need", "require"])
+    available_by = _search_date(text)
+    if available_by is not None:
+        parsed["available_by"] = available_by
+
+    parsed["require_parking"] = _has_local_requirement(text, "parking")
+    parsed["require_laundry"] = _has_local_requirement(text, "laundry")
+    parsed["require_furnished"] = _has_local_requirement(text, "furnished")
+    parsed["require_pets_allowed"] = _has_local_requirement(text, "pet friendly") or _has_local_requirement(text, "pets allowed")
+    parsed["require_cats_allowed"] = _has_local_requirement(text, "cats")
+    parsed["require_dogs_allowed"] = _has_local_requirement(text, "dogs")
 
     return LLMHousingPreferences(**parsed)
 
 
 def parse_preferences_with_llm(user_message: str) -> LLMHousingPreferences:
     client = _get_client()
-    if client is None and ollama_available():
-        try:
-            payload = chat_json(
-                system_prompt="""
-                Extract housing preferences from the user's message.
-                Return only valid JSON matching this schema:
-                {
-                  "max_budget": float|null,
-                  "target_budget": float|null,
-                  "min_bedrooms": float|null,
-                  "party_size": int|null,
-                  "max_distance": float|null,
-                  "move_in_budget": float|null,
-                  "desired_days_until_available": int|null,
-                  "require_parking": bool,
-                  "require_laundry": bool,
-                  "require_furnished": bool,
-                  "require_pets_allowed": bool,
-                  "require_cats_allowed": bool,
-                  "require_dogs_allowed": bool,
-                  "vibe": string|null,
-                  "limit": int
-                }
-                Only include preferences that are clearly stated or strongly implied.
-                Do not make up missing values.
-                """,
-                user_prompt=user_message,
-            )
-            return LLMHousingPreferences(**payload)
-        except Exception:
-            return _heuristic_parse_preferences(user_message)
-
     if client is None:
         return _heuristic_parse_preferences(user_message)
 

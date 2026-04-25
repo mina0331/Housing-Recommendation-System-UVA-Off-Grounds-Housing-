@@ -156,6 +156,14 @@ SIMILARITY_BOOLEAN_WEIGHTS = {
 }
 
 
+def _is_truthy_sql(column: str) -> str:
+    return f"COALESCE({column}::text, '0') IN ('1', 'true', 't')"
+
+
+def _is_not_truthy_sql(column: str) -> str:
+    return f"COALESCE({column}::text, '0') NOT IN ('1', 'true', 't')"
+
+
 def _build_listing_features_query(hard=None, columns: list[str] | None = None) -> tuple[str, dict]:
     select_clause = ", ".join(columns) if columns else "*"
     sql = f"SELECT {select_clause} FROM {FEATURE_TABLE}"
@@ -187,51 +195,53 @@ def _build_listing_features_query(hard=None, columns: list[str] | None = None) -
 
     if hard.available_by is not None:
         conditions.append(
-            "(is_available_now IS TRUE OR (availability_date IS NOT NULL AND availability_date <= :available_by))"
+            f"({_is_truthy_sql('is_available_now')} OR (availability_date IS NOT NULL AND availability_date <= :available_by))"
         )
         params["available_by"] = hard.available_by
 
     if hard.require_parking:
-        conditions.append("has_parking IS TRUE")
+        conditions.append(_is_truthy_sql("has_parking"))
 
     if hard.require_free_parking:
-        conditions.append("has_free_parking IS TRUE")
+        conditions.append(_is_truthy_sql("has_free_parking"))
 
     if hard.require_garage_parking:
-        conditions.append("has_garage_parking IS TRUE")
+        conditions.append(_is_truthy_sql("has_garage_parking"))
 
     if hard.require_street_parking:
-        conditions.append("has_street_parking IS TRUE")
+        conditions.append(_is_truthy_sql("has_street_parking"))
 
     if hard.require_reserved_parking:
-        conditions.append("has_reserved_parking IS TRUE")
+        conditions.append(_is_truthy_sql("has_reserved_parking"))
 
     if hard.require_covered_parking:
-        conditions.append("has_covered_parking IS TRUE")
+        conditions.append(_is_truthy_sql("has_covered_parking"))
 
     if hard.require_surface_lot_parking:
-        conditions.append("has_surface_lot_parking IS TRUE")
+        conditions.append(_is_truthy_sql("has_surface_lot_parking"))
 
     if hard.require_laundry:
-        conditions.append("has_any_laundry IS TRUE")
+        conditions.append(_is_truthy_sql("has_any_laundry"))
 
     if hard.require_furnished:
-        conditions.append("has_furnished IS TRUE")
+        conditions.append(_is_truthy_sql("has_furnished"))
 
     if hard.require_pets_allowed:
-        conditions.append("(pets_allowed IS TRUE OR cats_allowed IS TRUE OR dogs_allowed IS TRUE)")
+        conditions.append(
+            f"({_is_truthy_sql('pets_allowed')} OR {_is_truthy_sql('cats_allowed')} OR {_is_truthy_sql('dogs_allowed')})"
+        )
 
     if hard.require_cats_allowed:
-        conditions.append("cats_allowed IS TRUE")
+        conditions.append(_is_truthy_sql("cats_allowed"))
 
     if hard.require_dogs_allowed:
-        conditions.append("dogs_allowed IS TRUE")
+        conditions.append(_is_truthy_sql("dogs_allowed"))
 
     if hard.exclude_contact_only:
-        conditions.append("availability_requires_contact IS NOT TRUE")
+        conditions.append(_is_not_truthy_sql("availability_requires_contact"))
 
     if hard.exclude_unavailable:
-        conditions.append("availability_not_available IS NOT TRUE")
+        conditions.append(_is_not_truthy_sql("availability_not_available"))
 
     if conditions:
         sql = f"{sql} WHERE " + " AND ".join(conditions)
