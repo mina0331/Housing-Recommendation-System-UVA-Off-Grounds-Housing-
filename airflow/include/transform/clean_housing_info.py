@@ -279,6 +279,9 @@ def clean_df(df):
 def flatten_df(df, column_name):
     df[column_name] = df[column_name].apply(lambda x: literal_eval(x) if isinstance(x, str) else x)
     df = df.explode(column_name).reset_index(drop=True)
+    df = df[df[column_name].notna()].reset_index(drop=True)
+    if df.empty:
+        return df.drop(columns=[column_name])
     data = pd.json_normalize(df[column_name])
     df = df.drop(columns=[column_name]).join(data)
     return df

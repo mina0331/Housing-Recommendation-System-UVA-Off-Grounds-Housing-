@@ -256,6 +256,58 @@ def load_listing_features(*, hard=None, engine=None, columns: list[str] | None =
     return prepare_listing_features(df)
 
 
+def drop_sparse_duplicate_listings(df: pd.DataFrame) -> pd.DataFrame:
+    prepared = df.copy()
+
+    group_cols = [
+        column
+        for column in ["property_id", "address", "link"]
+        if column in prepared.columns
+    ]
+    if not group_cols:
+        group_cols = [
+            column
+            for column in ["property_name", "address"]
+            if column in prepared.columns
+        ]
+    if not group_cols:
+        return prepared
+
+    signal_parts: list[pd.Series] = []
+
+    for column in ["bedrooms", "bathrooms", "price", "max_occupants"]:
+        if column in prepared.columns:
+            signal_parts.append(pd.to_numeric(prepared[column], errors="coerce").notna())
+
+    if "availability" in prepared.columns:
+        availability = prepared["availability"].astype("string")
+        signal_parts.append(
+            ~(
+                availability.isna()
+                | availability.str.strip().eq("")
+                | availability.str.lower().isin(["nan", "none", "null"])
+            )
+        )
+
+    if not signal_parts:
+        return prepared
+
+    signal_frame = pd.concat(signal_parts, axis=1)
+    has_listing_signal = signal_frame.any(axis=1)
+
+    if has_listing_signal.all():
+        return prepared
+
+    group_has_signal = (
+        prepared.assign(_has_listing_signal=has_listing_signal)
+        .groupby(group_cols, dropna=False)["_has_listing_signal"]
+        .transform("any")
+    )
+
+    keep_mask = has_listing_signal | ~group_has_signal
+    return prepared.loc[keep_mask].reset_index(drop=True)
+
+
 def prepare_listing_features(df: pd.DataFrame) -> pd.DataFrame:
     prepared = df.copy()
 
@@ -275,6 +327,7 @@ def prepare_listing_features(df: pd.DataFrame) -> pd.DataFrame:
         if column in prepared.columns:
             prepared[column] = pd.to_datetime(prepared[column], errors="coerce")
 
+    prepared = drop_sparse_duplicate_listings(prepared)
     ensure_required_columns(prepared)
     return prepared
 

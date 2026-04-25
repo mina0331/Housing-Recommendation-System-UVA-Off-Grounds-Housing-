@@ -16,7 +16,11 @@ if str(AIRFLOW_ROOT) not in sys.path:
     sys.path.append(str(AIRFLOW_ROOT))
 
 from recommendation.preference import RecommendationRequest
-from recommendation.features import effective_total_monthly_cost, load_listing_features
+from recommendation.features import (
+    drop_sparse_duplicate_listings,
+    effective_total_monthly_cost,
+    load_listing_features,
+)
 from recommendation.ranker import apply_hard_constraints, rank_listings
 from llm import ChatState, handle_chat_message, llm_prefs_to_recommendation_request
 
@@ -551,6 +555,7 @@ def _load_browse_listing_frame() -> pd.DataFrame:
         """
     )
     frame = pd.read_sql(sql, get_engine())
+    frame = drop_sparse_duplicate_listings(frame)
     sort_columns = [column for column in ["distance", "property_name", "price"] if column in frame.columns]
     if sort_columns:
         ascending = [True] * len(sort_columns)
