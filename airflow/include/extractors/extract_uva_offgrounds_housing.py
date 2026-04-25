@@ -471,23 +471,34 @@ def extract_amenities(soup):
     items = []
     seen = set()
 
-    for heading_text in ["Community Features", "Unit Features", "Unique Features", "Security"]:
-        heading = soup.find(["h2", "h3"], string=re.compile(f"^{re.escape(heading_text)}$", re.I))
-        if not heading:
-            continue
+    amenities_heading = soup.find(["h1", "h2", "h3"], string=re.compile(r"^Amenities$", re.I))
+    if not amenities_heading:
+        return items
 
-        list_container = heading.find_next_sibling("fr-read-more")
-        if not list_container:
-            continue
+    section_headings: list[str] = []
+    amenity_tags = []
 
-        amenity_tags = list_container.select("li")
-        print(f"[DEBUG] Found {len(amenity_tags)} amenities under {heading_text}")
+    for sibling in amenities_heading.find_next_siblings():
+        sibling_name = getattr(sibling, "name", None)
+        if sibling_name in {"h1", "h2"}:
+            break
 
-        for amenity_tag in amenity_tags:
-            text = amenity_tag.get_text(" ", strip=True)
-            if text and text not in seen:
-                seen.add(text)
-                items.append(text)
+        if sibling_name == "h3":
+            heading_text = sibling.get_text(" ", strip=True)
+            if heading_text:
+                section_headings.append(heading_text)
+
+        amenity_tags.extend(sibling.select("li"))
+
+    if section_headings:
+        print(f"[DEBUG] Amenity subsections: {section_headings}")
+    print(f"[DEBUG] Found {len(amenity_tags)} amenity items under Amenities")
+
+    for amenity_tag in amenity_tags:
+        text = amenity_tag.get_text(" ", strip=True)
+        if text and text not in seen:
+            seen.add(text)
+            items.append(text)
 
     return items
 

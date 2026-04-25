@@ -40,7 +40,7 @@ def _as_date(value: Any) -> date | None:
         return value.date()
 
     text = str(value).strip()
-    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y"):
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%a, %d %b %Y %H:%M:%S %Z"):
         try:
             return datetime.strptime(text, fmt).date()
         except ValueError:

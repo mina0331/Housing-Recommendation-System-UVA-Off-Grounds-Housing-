@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from include.recommendation.features import (
+from recommendation.features import (
     average_scores,
     average_reference_similarity,
     clip_score,
@@ -13,7 +13,7 @@ from include.recommendation.features import (
     score_lower_is_better,
     weighted_boolean_score,
 )
-from include.recommendation.preference import (
+from recommendation.preference import (
     HardConstraints,
     RecommendationRequest,
     SoftPreferences,
@@ -311,12 +311,16 @@ def rank_listings(
     feedback: dict | None = None,
 ) -> pd.DataFrame:
     request = request or RecommendationRequest()
-    source = load_listing_features(engine=engine) if df is None else df.copy()
+    source = load_listing_features(hard=request.hard, engine=engine) if df is None else df.copy()
     feedback = normalize_feedback(feedback)
 
-    filtered = apply_hard_constraints(source, request.hard)
+    filtered = source if df is None else apply_hard_constraints(source, request.hard)
     if filtered.empty:
         return filtered
+
+    if "effective_total_monthly_cost" not in filtered.columns:
+        filtered = filtered.copy()
+        filtered["effective_total_monthly_cost"] = effective_total_monthly_cost(filtered)
 
     component_scores = compute_component_scores(filtered, request.soft)
     weight_map = request.soft.weights.normalized()

@@ -76,42 +76,48 @@ def load_housing_info(df):
     df["link"] = df["link"].apply(normalize_link)
     df = flatten_df(df, "floor_plans")
 
-    #breaking down summary
+    # breaking down property summary once, then branch before any explode creates cross-products
     df["property_summary"] = df["property_summary"].apply(lambda x: literal_eval(x) if isinstance(x, str) else x)
     data = pd.json_normalize(df["property_summary"])
     df = df.drop(columns=["property_summary"]).join(data)
 
-    #breaking down amenities
-    df["amenities"] = df["amenities"].apply(lambda x: literal_eval(x) if isinstance(x, str) else x)
-    df = df.explode("amenities").reset_index(drop=True)
+    listing_source = clean_df(df.copy())
+    listing_source = clean_listing(listing_source)
+    listing_source = extract_housing_type(listing_source)
 
-    #breaking down policy info
-    df["parking_pet_info"] = df["parking_pet_info"].apply(
-        lambda x: literal_eval(x) if isinstance(x, str) else x
-    )
+    df_listing = listing_source[
+        ["link", "address", "bedrooms", "bathrooms", "price", "sqft", "availability", "max_occupants"]
+    ].copy()
+    df_listing = df_listing.drop_duplicates().reset_index(drop=True)
 
-    parking_pet = pd.json_normalize(df["parking_pet_info"])
-    df = df.drop(columns=["parking_pet_info"]).join(parking_pet)
-
-    df = flatten_df(df, "charges")
-    df = clean_df(df)
-    df = clean_listing(df)
-    df = extract_housing_type(df)
-
-    df_listing = df[["link", "address", "bedrooms", "bathrooms", "price", "sqft", "availability", "max_occupants"]].copy()
-    df_listing = df_listing.reset_index(drop=True)
-
-    df_property = df.drop_duplicates(subset="link", keep="first").reset_index(drop=True)
+    df_property = listing_source.drop_duplicates(subset="link", keep="first").reset_index(drop=True)
     df_property = df_property[["property_name", "housing_type", "distance", "link"]].copy()
 
+    amenities_source = df[["link", "amenities"]].copy()
+    amenities_source["amenities"] = amenities_source["amenities"].apply(
+        lambda x: literal_eval(x) if isinstance(x, str) else x
+    )
+    amenities_source = amenities_source.explode("amenities").reset_index(drop=True)
+    df_amenities = amenities_source.rename(columns={"amenities": "raw_value"})
+    df_amenities = df_amenities.dropna(subset=["raw_value"]).reset_index(drop=True)
+    df_amenities["amenity_name"] = df_amenities["raw_value"].apply(map_amenity)
+    df_amenities = df_amenities.explode("amenity_name").reset_index(drop=True)
+    df_amenities = df_amenities[df_amenities["amenity_name"].notna()]
+    df_amenities = df_amenities.drop_duplicates(subset=["link", "amenity_name", "raw_value"], keep="first").reset_index(drop=True)
 
-
-    df_amenities = df[["link", "amenities"]].copy()
+    policy_source = df.copy()
+    policy_source["parking_pet_info"] = policy_source["parking_pet_info"].apply(
+        lambda x: literal_eval(x) if isinstance(x, str) else x
+    )
+    parking_pet = pd.json_normalize(policy_source["parking_pet_info"])
+    policy_source = policy_source.drop(columns=["parking_pet_info"]).join(parking_pet)
+    policy_source = flatten_df(policy_source, "charges")
+    policy_source = clean_df(policy_source)
 
     #normalizing all policies/ services
-    df = extract_policies(df)
+    policy_source = extract_policies(policy_source)
     descriptions = (
-        df[["link", "summary.comments_clean"]]
+        policy_source[["link", "summary.comments_clean"]]
         .dropna(subset=["link"])
         .groupby("link", as_index=False)["summary.comments_clean"]
         .agg(first_non_empty)
@@ -119,17 +125,10 @@ def load_housing_info(df):
     )
     df_property = df_property.merge(descriptions, on="link", how="left")
 
-    df_policies = df[[
+    df_policies = policy_source[[
         "link", "label", "category", "amount", "frequency",
         "value_type", "is_varies", "is_included", "is_usage_based", "is_free"
     ]].copy()
-
-    df_amenities = df_amenities.rename(columns={"amenities": "raw_value"})
-    df_amenities = df_amenities.dropna(subset=["raw_value"]).reset_index(drop=True)
-    df_amenities["amenity_name"] = df_amenities["raw_value"].apply(map_amenity)
-    df_amenities = df_amenities.explode("amenity_name").reset_index(drop=True)
-    df_amenities = df_amenities[df_amenities["amenity_name"].notna()]
-    df_amenities = df_amenities.drop_duplicates(subset=["link", "amenity_name", "raw_value"], keep="first").reset_index(drop=True)
 
     return {
         "listing": df_listing,
@@ -258,8 +257,22 @@ def clean_df(df):
         )
 
 
-    # 5. remove duplicate rows
-    df = df.drop_duplicates()
+    # 5. remove duplicate rows using only hashable columns.
+    # Raw scraped frames can still contain nested dict/list objects at this stage,
+    # which makes a blanket drop_duplicates() fail inside pandas hashing.
+    dedupe_subset = []
+    for col in df.columns:
+        series = df[col].dropna()
+        if series.empty:
+            dedupe_subset.append(col)
+            continue
+        sample = series.iloc[0]
+        if isinstance(sample, (dict, list, set)):
+            continue
+        dedupe_subset.append(col)
+
+    if dedupe_subset:
+        df = df.drop_duplicates(subset=dedupe_subset)
     return df
 
 

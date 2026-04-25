@@ -172,6 +172,18 @@ def init_db() -> None:
             if statement.strip():
                 connection.execute(text(statement))
 
+def get_engine():
+    user = os.getenv("POSTGRES_USER")
+    password = os.getenv("POSTGRES_PASSWORD")
+    db = os.getenv("POSTGRES_DB")
+    port = os.getenv("POSTGRES_PORT", "5432")
+    host = os.getenv("POSTGRES_HOST", get_db_host())
+
+    return create_engine(
+        f"postgresql+psycopg2://{user}:{password}@{host}:{port}/{db}",
+        pool_pre_ping=True,
+    )
+
 if __name__ == "__main__":
     init_db()
     print("PostgreSQL connection OK and schema initialized.")

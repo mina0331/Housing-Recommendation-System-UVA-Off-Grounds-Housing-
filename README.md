@@ -1,373 +1,143 @@
-# 🏠 Housing Recommender Agent
+# Housing Recommender Agent
 
-This project builds an end-to-end **data pipeline + recommendation system** for housing listings.
+This project is a Flask-based housing recommendation app backed by PostgreSQL.
 
-It combines:
-- **PostgreSQL (Docker)** → structured data storage  
-- **Apache Airflow (Docker)** → ETL pipeline orchestration  
-- **Python (local)** → data processing + feature engineering  
-- **Flask** → API layer for accessing data  
+Right now the practical setup path is:
+- connect PostgreSQL
+- initialize the schema
+- run the Flask app locally
 
----
+Apache Airflow files are in the repo, but that pipeline setup is still in progress and is not required to get the database connected or the app running.
 
-# 🚀 System Overview (Step-by-Step)
+## Current App Capabilities
 
-This project follows a standard **data engineering pipeline architecture**:
+- PostgreSQL-backed storage for properties, listings, policies, amenities, and derived listing features
+- Flask routes for browsing listings and running recommendation flows
+- JSON endpoints for listing and amenity data
+- A database health check at `/health/db`
 
----
+## Project Structure
 
-## 1. Extract (Scraping)
+- [app.py](/Users/sominahn/housing-rec-app/app.py): Flask app and recommendation routes
+- [model.py](/Users/sominahn/housing-rec-app/model.py): PostgreSQL connection setup
+- [init_db.py](/Users/sominahn/housing-rec-app/init_db.py): schema initialization script
+- [airflow/docker-compose.yml](/Users/sominahn/housing-rec-app/airflow/docker-compose.yml): Docker services, including PostgreSQL
+- [airflow/include/recommendation](/Users/sominahn/housing-rec-app/airflow/include/recommendation): recommendation logic
 
-Housing data is collected from external sources (e.g., UVA housing site).
+## Database Schema
 
-Typical raw data includes:
-- property names  
-- listings (price, bedrooms, sqft)  
-- amenities  
-- policies (fees, utilities, etc.)  
+The current schema created by `init_db.py` includes:
 
----
+- `public.property`
+- `public.listing`
+- `public.policy`
+- `public.property_amenity`
+- `public.listing_features`
 
-## 2. Transform (Cleaning & Structuring)
+These tables support both cleaned housing data storage and recommendation feature generation.
 
-Raw data is cleaned using **pandas**.
+## PostgreSQL-Only Setup
 
-Key steps:
-- normalize column names  
-- handle missing values  
-- extract structured fields (price, frequency, etc.)  
-- deduplicate records  
+If you only want PostgreSQL connected and do not want to run the Airflow pipeline yet, use this flow.
 
----
-
-## 3. Load (PostgreSQL)
-
-Cleaned data is inserted into a relational database using:
-
-```
-upsert_dataframe(...)
-```
-
-Behavior:
-- inserts new rows  
-- updates existing rows when possible  
-- skips duplicates (`ON CONFLICT DO NOTHING`) when no updates are possible  
-
----
-
-## 4. Orchestration (Airflow DAG)
-
-The ETL pipeline is managed by an Airflow DAG:
-
-```
-housing_pipeline
-```
-
-Responsibilities:
-- schedules pipeline runs  
-- executes extract → transform → load  
-- handles retries and failures  
-
----
-
-## 5. Storage Layer (Database Schema)
-
-The database is normalized into:
-
-### `property`
-Stores general property-level information.
-
-### `listing`
-Stores unit-level details:
-- price  
-- bedrooms  
-- bathrooms  
-- sqft  
-
-### `policy`
-Stores:
-- fees  
-- utilities  
-- rules  
-
-### `property_amenity`
-Stores amenities for each property.
-
----
-
-## 6. Data Access Layer
-
-After loading, data is accessed via:
-
-### A. SQL Queries
-Used to:
-- join tables  
-- aggregate data  
-- build datasets  
-
-### B. Pandas
-```
-df = pd.read_sql(query, engine)
-```
-
-Used for:
-- feature engineering  
-- ML preparation  
-- analysis  
-
-### C. Flask API
-Serves data to frontend or external apps.
-
-Example:
-```
-/health/db
-```
-
----
-
-## 7. Feature Engineering (Future Layer)
-
-Derived features may include:
-- rent per bedroom  
-- distance buckets  
-- amenity flags (has_parking, has_laundry)  
-- pet friendliness  
-- policy-based features  
-
----
-
-# ▶️ How to Run This Project
-
-This project uses **Docker for infrastructure** and **Python locally**.
-
----
-
-## Step 1. Start Docker Services
-
-Run:
+### 1. Start only PostgreSQL
 
 ```bash
-docker compose -f airflow/docker-compose.yml up -d
+docker compose -f airflow/docker-compose.yml up -d postgres
 ```
 
-This starts:
-- PostgreSQL database  
-- Airflow scheduler  
-- Airflow webserver  
+The included Docker setup exposes PostgreSQL on local port `5433`.
 
----
+### 2. Configure environment variables
 
-## Step 2. Verify Containers
+You can copy values from [.env.example](/Users/sominahn/housing-rec-app/.env.example).
 
-```bash
-docker ps
+Supported variables:
+- `DATABASE_URL`
+- `SQLALCHEMY_DATABASE_URI`
+- `POSTGRES_USER`
+- `POSTGRES_PASSWORD`
+- `POSTGRES_HOST`
+- `POSTGRES_PORT`
+- `POSTGRES_DB`
+- `OPENAI_API_KEY`
+
+If `DATABASE_URL` is not set, the app builds the connection string from the `POSTGRES_*` variables.
+
+Example local values:
+
+```env
+POSTGRES_DB=housing_rec
+POSTGRES_USER=airflow_housing
+POSTGRES_PASSWORD=housing_rec_AI
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5433
 ```
 
-You should see:
-- airflow-postgres  
-- airflow-scheduler  
-- airflow-webserver  
-
----
-
-## Step 3. Install Python Dependencies
+### 3. Install Python dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
----
+If `psycopg2-binary` fails to build on your machine, that is usually a local package/toolchain issue rather than an app issue.
 
-## Step 4. Initialize Database Schema
+### 4. Initialize the schema
 
 ```bash
 python init_db.py
 ```
 
-This creates all tables:
-- property  
-- listing  
-- policy  
-- property_amenity  
+This creates the current PostgreSQL tables used by the app.
 
----
-
-## Step 5. Open Airflow UI
-
-Go to:
-
-```
-http://localhost:8080
-```
-
-Login:
-
-```
-username: your own username that you set up  
-password: your own password that you set up
-```
-
----
-
-## Step 6. Run the Pipeline
-
-### Option A: Airflow UI
-1. Go to **DAGs**  
-2. Find `housing_pipeline`  
-3. Click **Trigger**
-
----
-
-### Option B: Terminal
-
-```bash
-docker compose -f airflow/docker-compose.yml exec -T airflow-scheduler \
-airflow dags trigger housing_pipeline
-```
-
----
-
-## Step 7. Verify Data
-
-You can:
-- check Airflow logs  
-- query PostgreSQL  
-- or use Python:
-
-```python
-import pandas as pd
-from sqlalchemy import create_engine
-
-engine = create_engine("your_database_url")
-df = pd.read_sql("SELECT * FROM property", engine)
-print(df.head())
-```
-
----
-
-## Step 8. Run Flask App (Optional)
+### 5. Start the Flask app
 
 ```bash
 python app.py
 ```
 
-Test:
+### 6. Verify the database connection
 
-```
+Open:
+
+```text
 http://127.0.0.1:5000/health/db
 ```
 
----
+If the connection is working, the route returns a JSON response with `status: ok`.
 
-# ⚙️ Configuration
+## LLM Setup
 
-The app reads database settings in this order:
+The chat-style LLM helpers in `airflow/llm` use:
 
-1. DATABASE_URL  
-2. SQLALCHEMY_DATABASE_URI  
-3. Individual variables:
-   - POSTGRES_USER  
-   - POSTGRES_PASSWORD  
-   - POSTGRES_HOST  
-   - POSTGRES_PORT  
-   - POSTGRES_DB  
+- OpenAI API if `OPENAI_API_KEY` is set
+- heuristic fallback if OpenAI is unavailable
 
----
+## App Routes
 
-## Docker Environment File
+Useful routes in the current app:
 
-Located at:
+- `/`: browse page
+- `/recommendation`: recommendation form
+- `/results`: recommendation results
+- `/api/listings`: listing data API
+- `/api/property-amenities`: property amenity API
+- `/health/db`: database connectivity check
 
-```
-airflow/.env
-```
+## Airflow Status
 
-Example:
+The repository includes Airflow DAGs, extract/transform/load modules, and Docker config under [airflow](/Users/sominahn/housing-rec-app/airflow), but that part of the project is still being set up.
 
-```
-POSTGRES_USER=airflow
-POSTGRES_PASSWORD=airflow
-POSTGRES_DB=airflow
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5433
-```
+For now:
+- PostgreSQL setup works independently
+- Flask app development can continue independently
+- no Airflow run is required just to connect the database
 
----
-
-# 🔄 Development Workflow
-
-1. Start Docker services  
-2. Modify pipeline code  
-3. Trigger DAG  
-4. Inspect database  
-5. Query into pandas  
-6. Build features / recommendations  
-
----
-
-# ⚠️ Common Issues
-
-## Port Already in Use
+## Quick Start
 
 ```bash
-lsof -i :5433
-kill -9 <PID>
+docker compose -f airflow/docker-compose.yml up -d postgres
+pip install -r requirements.txt
+python init_db.py
+python app.py
 ```
-
----
-
-## DAG Not Showing
-
-```bash
-docker compose -f airflow/docker-compose.yml down
-docker compose -f airflow/docker-compose.yml up -d
-```
-
----
-
-## Database Connection Issues
-
-Check:
-
-```bash
-docker ps
-```
-
-Ensure `.env` is correct.
-
----
-
-## Upsert Error
-
-```
-ValueError: set parameter dictionary must not be empty
-```
-
-Cause:
-- no columns available to update  
-
-Fix:
-- use `ON CONFLICT DO NOTHING`
-
----
-
-# 📈 Future Improvements
-
-- ML-based recommendation ranking  
-- feature tables for analytics  
-- incremental ETL  
-- frontend UI  
-- better normalization (amenity lookup table)  
-
----
-
-# 🧠 Key Takeaway
-
-This project demonstrates a full **data engineering workflow**:
-
-```
-ingestion → cleaning → storage → orchestration → feature engineering → serving
-```
-
----
-

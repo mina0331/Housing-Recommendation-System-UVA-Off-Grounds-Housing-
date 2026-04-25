@@ -10,17 +10,19 @@
     <main class="page-shell results-shell">
         <section class="hero-panel compact-hero">
             <p class="eyebrow">Your Matches</p>
-            <h1>{{ result_count }} listing{{ "" if result_count == 1 else "s" }} fit your search.</h1>
+            <h1>Showing {{ result_count }} of {{ total_match_count }} matching listing{{ "" if total_match_count == 1 else "s" }}.</h1>
             <p class="hero-copy">
-                React to any listing below. A hated one disappears, and loved places pull in similar options.
+                React to the listings below. A hated one disappears and listings that are loved pull in similar options.
+                Click on "loved" and "liked" to view the one's you reacted to!
             </p>
             {% if results_note %}
             <p class="feedback-note">{{ results_note }}</p>
             {% endif %}
             <div class="hero-badges">
-                <span>{{ feedback_summary.love }} loved</span>
-                <span>{{ feedback_summary.like }} liked</span>
-                <span>{{ feedback_summary.hate }} hidden</span>
+                <a href="{{ url_for('results', filter='love') }}" >{{ feedback_summary.love }} loved</a>
+                <a href="{{ url_for('results', filter='like') }}">{{ feedback_summary.like }} liked</a>
+                <a class="primary-button" href="{{ url_for('results') }}">All results</a>
+                <!-- <a href="{{ url_for('results', filter='hate') }}">{{ feedback_summary.hate }} hidden</a> -->
             </div>
             <div class="hero-actions">
                 <a class="primary-button" href="{{ url_for('home') }}">Adjust Search</a>

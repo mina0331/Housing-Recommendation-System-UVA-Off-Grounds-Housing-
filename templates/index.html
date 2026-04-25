@@ -219,8 +219,40 @@
                     <button type="submit" class="primary-button">Match</button>
                 </div>
             </form>
+
+            <section class="chat-panel" aria-labelledby="chat-panel-title">
+                <div class="section-header">
+                    <div>
+                        <h2 id="chat-panel-title">Chat With The Recommender</h2>
+                        <p>Describe what you want in plain English and I’ll turn it into a search.</p>
+                    </div>
+                </div>
+
+                <div class="chat-history" id="chat-history">
+                    {% for message in chat_history %}
+                    <article class="chat-message chat-message--{{ message.role }}">
+                        <p>{{ message.content }}</p>
+                        {% if message.results_url %}
+                        <a class="primary-button" href="{{ message.results_url }}">View matched listings</a>
+                        {% endif %}
+                    </article>
+                    {% endfor %}
+                </div>
+
+                <form id="chat-form" class="chat-form">
+                    <label class="field">
+                        <span>Message</span>
+                        <textarea id="chat-input" rows="4" placeholder="Example: I need a 2 bedroom under $2200 within 2 miles of Grounds, and laundry is a must."></textarea>
+                    </label>
+                    <div class="chat-actions">
+                        <button type="submit" class="primary-button">Send</button>
+                        <button type="button" class="ghost-button" id="chat-reset">Reset chat</button>
+                    </div>
+                </form>
+            </section>
         </section>
     </main>
     <script src="{{ url_for('static', filename='preference_rankings.js') }}"></script>
+    <script src="{{ url_for('static', filename='chat.js') }}"></script>
 </body>
 </html>
